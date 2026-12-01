@@ -105,7 +105,7 @@ export function route(err: AppError, ctx: { host?: Host; hosts?: Host[]; wasLive
  *  SSH host key (any hop) the connection service. */
 export function trustService(prompt: HostKeyPrompt): "rdp" | "vnc" | "spice" | "database" | "kubernetes" | "transfer" | "ssh" {
   if (prompt.kind === "kubernetesCert") return "kubernetes";
-  if (prompt.kind === "rdpCert") return "rdp";
+  if (prompt.kind === "rdpCert" || prompt.kind === "rdpLegacyCert") return "rdp";
   if (prompt.kind === "vncCert") return "vnc";
   if (prompt.kind === "spiceCert") return "spice";
   if (prompt.kind === "postgresCert") return "database";

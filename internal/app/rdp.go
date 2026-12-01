@@ -74,13 +74,19 @@ func (s *RdpService) RdpConnect(ctx context.Context, hostID string, width, heigh
 		return "", err
 	}
 
+	// The legacy layer's key is not the TLS certificate the other modes pin,
+	// so it has its own pins: switching modes must not look like an attack.
+	pinKind := "rdp"
+	if security == "legacy" {
+		pinKind = "rdpLegacy"
+	}
 	id := newRequestID()
 	sess, err := rdp.Start(ctx, path, rdp.Connect{
 		DialHost: dialHost, DialPort: dialPort, TargetHost: h.Hostname,
 		User: h.User, Password: c.Password, Width: width, Height: height, Security: security,
 	}, rdp.Hooks{
 		// Pinned by host and real target, whatever local port was forwarded.
-		CheckCert:      func(der []byte) error { return s.certs.Check("rdp", hostID, h.Hostname, port, der) },
+		CheckCert:      func(der []byte) error { return s.certs.Check(pinKind, hostID, h.Hostname, port, der) },
 		ClipboardText:  func(text string) { s.emit(RdpClipboardEvent(id), text) },
 		ClipboardFiles: func(paths []string) { s.emit(RdpClipFilesEvent(id), paths) },
 		// The session stays listed until the page has read why it ended
@@ -176,7 +182,8 @@ func (s *RdpService) session(rdpID string) (*rdp.Session, error) {
 	return nil, errors.New("the RDP session has ended")
 }
 
-// RdpTrustCert answers the HostKeyUnknown prompt (details.kind "rdpCert")
+// RdpTrustCert answers the HostKeyUnknown prompt (details.kind "rdpCert", or
+// "rdpLegacyCert" for a legacy-layer key)
 // carrying requestID; accepting pins the certificate.
 func (s *RdpService) RdpTrustCert(requestID string, accept bool) error {
 	return s.certs.Answer(requestID, accept)

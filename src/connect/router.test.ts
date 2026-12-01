@@ -77,6 +77,7 @@ describe("connect router", () => {
       if (step.kind === "trust") expect(trustService(step.prompt)).toBe("transfer");
     }
     expect(trustService({ kind: "rdpCert" } as never)).toBe("rdp");
+    expect(trustService({ kind: "rdpLegacyCert" } as never)).toBe("rdp");
     expect(trustService({ hop: "1" } as never)).toBe("ssh");
   });
 

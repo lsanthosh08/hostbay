@@ -109,8 +109,11 @@ func TestRdpConnectTakesTheLegacySecurityLayerOnlyByName(t *testing.T) {
 		}
 		return h.ID
 	}
-	// The helper gets "legacy" and asks for its key to be trusted first.
-	if _, err := s.RdpConnect(context.Background(), save("legacy"), 1280, 800); apperr.CodeOf(err) != apperr.HostKeyUnknown {
+	// The helper gets "legacy" and asks for its key to be trusted first,
+	// pinned apart from the TLS certificate the other modes pin.
+	_, err := s.RdpConnect(context.Background(), save("legacy"), 1280, 800)
+	ae, ok := err.(*apperr.Error)
+	if !ok || ae.Code != apperr.HostKeyUnknown || ae.Details["kind"] != "rdpLegacyCert" {
 		t.Fatalf("legacy: err = %v", err)
 	}
 	if _, err := s.RdpConnect(context.Background(), save("rdp"), 1280, 800); err == nil || apperr.CodeOf(err) == apperr.HostKeyUnknown {

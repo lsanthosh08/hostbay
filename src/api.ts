@@ -95,7 +95,8 @@ export type Host = {
   // ftp, smb, webdav and s3 are file hosts: they open the Files view only.
   kind?: HostKind | null;
   rdpPort?: number | null;
-  // RDP security: "auto" (TLS+CredSSP), "tls" (no NLA — for xrdp/Linux), "nla".
+  // RDP security: "auto" (TLS+CredSSP), "tls" (no NLA — for xrdp/Linux), "nla",
+  // "legacy" (Standard RDP Security: RC4, no TLS, for old servers; opt-in only).
   rdpSecurity?: "auto" | "tls" | "nla" | "legacy" | null;
   // MAC address for Wake-on-LAN (auto-detected on connect).
   mac?: string | null;
@@ -220,7 +221,7 @@ export type HostKeyChange = {
   fingerprint: string;
   knownFingerprints: string;
   removeId: string;
-  // "rdpCert", "vncCert", "ftpCert", "webdavCert" or "s3Cert" for a certificate.
+  // "rdpCert", "rdpLegacyCert", "vncCert", "ftpCert", "webdavCert" or "s3Cert" for a certificate.
   kind?: string;
 };
 
@@ -637,7 +638,8 @@ export const windowsDashboard = (sessionId: string) =>
 // ---- RDP (Windows remote desktop) ----
 // Every RDP call and event is keyed by the rdpId that rdpConnect returns.
 // rdpConnect rejects with HostKeyUnknown / HostKeyChanged carrying
-// details.kind "rdpCert" for the server certificate (answer with
+// details.kind "rdpCert" for the server certificate, or "rdpLegacyCert" for
+// a legacy-layer server key (answer either with
 // rdpTrustCert, then connect again), or without it for a jump host's SSH key
 // (answer with trustHostKey).
 export type RdpFrame = { x: number; y: number; width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> };

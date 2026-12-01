@@ -33,7 +33,7 @@ import (
 const pendingTTL = 5 * time.Minute
 
 // labels names each kind's certificate in messages.
-var labels = map[string]string{"rdp": "RDP", "ftp": "FTPS", "webdav": "WebDAV", "s3": "S3", "vnc": "VNC", "spice": "SPICE", "postgres": "PostgreSQL", "kubernetes": "Kubernetes", "redis": "Redis", "mongodb": "MongoDB", "elasticsearch": "Elasticsearch",
+var labels = map[string]string{"rdp": "RDP", "rdpLegacy": "RDP Security Layer", "ftp": "FTPS", "webdav": "WebDAV", "s3": "S3", "vnc": "VNC", "spice": "SPICE", "postgres": "PostgreSQL", "kubernetes": "Kubernetes", "redis": "Redis", "mongodb": "MongoDB", "elasticsearch": "Elasticsearch",
 	"mysql": "MySQL", "mssql": "SQL Server", "oracle": "Oracle", "rqlite": "rqlite", "ai": "AI provider"}
 
 // Store pins server certificates on first use. As with SSH host keys
