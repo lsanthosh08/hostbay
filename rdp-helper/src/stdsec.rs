@@ -116,13 +116,16 @@ impl<S> Legacy<S> {
         }
         if pdu.get(7..9) == Some(&[0x7F, 0x66]) && self.server.is_none() {
             let (patched, server) = strip_server_security(&pdu)?;
-            if server.method != 0 {
-                if server.method == METHOD_FIPS || server.method & OFFERED_METHODS == 0 {
-                    return Err(bad(format!("the server chose encryption method {:#x}, which Hostbay does not offer", server.method)));
-                }
-                self.cert = Some(server.cert.clone());
-                self.server = Some(server);
+            // No encryption would send the password in clear and skip the
+            // key pin, so someone in the path could ask for it: refuse.
+            if server.method == 0 {
+                return Err(bad("the server offered no encryption, so Hostbay did not send the password"));
             }
+            if server.method == METHOD_FIPS || server.method & OFFERED_METHODS == 0 {
+                return Err(bad(format!("the server chose encryption method {:#x}, which Hostbay does not offer", server.method)));
+            }
+            self.cert = Some(server.cert.clone());
+            self.server = Some(server);
             return Ok(patched);
         }
         let Some(session) = self.session.as_mut() else { return Ok(pdu) };
@@ -773,6 +776,25 @@ mod tests {
         assert_eq!(&pdu[8..], &[0xE6, 0x0A, 0, 0, 0, 0, 0, 0, 0, 0]);
     }
 
+    /// Windows may send an X.509 chain in place of a proprietary certificate:
+    /// the key is the last (leaf) certificate's. Throwaway certificates for
+    /// example.test, made with openssl for this test.
+    #[test]
+    fn an_x509_chain_gives_the_leaf_key() {
+        let (ca, leaf) = (include_bytes!("../testdata/x509-ca.der"), include_bytes!("../testdata/x509-leaf.der"));
+        let mut blob = (0x8000_0002u32).to_le_bytes().to_vec(); // temporary flag | X.509
+        blob.extend_from_slice(&2u32.to_le_bytes());
+        for c in [&ca[..], &leaf[..]] {
+            blob.extend_from_slice(&(c.len() as u32).to_le_bytes());
+            blob.extend_from_slice(c);
+        }
+        blob.extend_from_slice(&[0; 16]); // 8 + 4 * NumCertBlobs of padding
+        let (modulus, exponent, len) = server_public_key(&blob).unwrap();
+        let want = "bc3b616299d90a7016d5ba9e47301e50aec2c3f8e4a831f8e8acaa454a088bc8e61159ec5a6c202ed480ffacabd0a17ec8270785b5a9bc0d639cf09f830916c9a2635dfc4b5cc081236786b3e83a416e52d7ec05f5e6130f28f20703b0afef0e5500f109eee769c22548859ff9c608ecd8e452c18ade7c12081a7ee263faa039";
+        assert_eq!(modulus, BigUint::from_bytes_be(&hex(want)));
+        assert_eq!((exponent, len), (BigUint::from(65537u32), 128));
+    }
+
     /// A Connect Response from IronRDP's own encoder, around `security`.
     fn connect_response(security: ironrdp::pdu::gcc::ServerSecurityData) -> Vec<u8> {
         use ironrdp::pdu::gcc::*;
@@ -794,6 +816,16 @@ mod tests {
         };
         let data = ironrdp::pdu::encode_vec(&resp).unwrap();
         ironrdp::pdu::encode_vec(&X224(ironrdp::pdu::x224::X224Data { data: Cow::Owned(data) })).unwrap()
+    }
+
+    #[test]
+    fn a_server_without_encryption_is_refused() {
+        use ironrdp::pdu::gcc::ServerSecurityData;
+        let mut legacy = Legacy::with_random(io::Cursor::new(connect_response(ServerSecurityData::no_security())), [1; 32]);
+        let err = legacy.read(&mut [0u8; 64]).unwrap_err();
+        assert!(err.to_string().contains("no encryption"), "{err}");
+        // The read error ends the connect before IronRDP gets to Client Info.
+        assert!(legacy.take_cert().is_none() && legacy.server.is_none());
     }
 
     #[test]

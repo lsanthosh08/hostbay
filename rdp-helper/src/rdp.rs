@@ -1722,6 +1722,27 @@ mod tests {
         connector::ConnectorError::new("CredSSP", connector::ConnectorErrorKind::Credssp(e))
     }
 
+    /// "legacy" asks for Standard RDP Security alone, and a server that
+    /// picks it lets the connect go on to the step src/stdsec.rs secures.
+    #[test]
+    fn legacy_mode_negotiates_standard_rdp_security() {
+        use connector::Sequence as _;
+        use ironrdp::pdu::nego::{ConnectionConfirm, ConnectionRequest, ResponseFlags, SecurityProtocol};
+        let cfg = build_config("me".into(), "pw".into(), None, 800, 600, "legacy");
+        let mut c = connector::ClientConnector::new(cfg, "127.0.0.1:50000".parse().unwrap());
+        let mut buf = ironrdp::core::WriteBuf::new();
+        c.step_no_input(&mut buf).unwrap();
+        let req = ironrdp::core::decode::<ironrdp::pdu::x224::X224<ConnectionRequest>>(buf.filled()).unwrap().0;
+        assert!(req.protocol.is_standard_rdp_security(), "{:?}", req.protocol);
+        let reply = ConnectionConfirm::Response { flags: ResponseFlags::empty(), protocol: SecurityProtocol::empty() };
+        let reply = ironrdp::core::encode_vec(&ironrdp::pdu::x224::X224(reply)).unwrap();
+        buf.clear();
+        c.step(&reply, None, &mut buf).unwrap();
+        assert!(!c.should_perform_credssp());
+        let _ = ironrdp_blocking::mark_as_upgraded(ironrdp_blocking::skip_connect_begin(&mut c), &mut c);
+        assert!(matches!(c.state, connector::ClientConnectorState::BasicSettingsExchangeSendInitial { .. }));
+    }
+
     #[test]
     fn negotiation_refusals_say_what_to_change() {
         use ironrdp::pdu::nego::{ConnectionConfirm, FailureCode, ResponseFlags, SecurityProtocol};
