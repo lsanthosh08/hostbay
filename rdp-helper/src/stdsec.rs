@@ -30,6 +30,7 @@ const LEVEL_CLIENT_COMPATIBLE: u32 = 2;
 
 const CS_SECURITY: u16 = 0xC002;
 const SC_SECURITY: u16 = 0x0C02;
+const SC_MCS_MSGCHANNEL: u16 = 0x0C04;
 
 /// fpInputHeader / fpOutputHeader flag bits.
 const FP_SALTED: u8 = 0x40;
@@ -55,6 +56,9 @@ pub struct Legacy<S> {
     /// The server's certificate blob, waiting to be pinned by the caller.
     cert: Option<Vec<u8>>,
     session: Option<Session>,
+    /// The MCS message channel (auto-detect), whose PDUs always carry a
+    /// basic security header.
+    message_channel: Option<u16>,
     /// Until the server's first PDU after licensing, IronRDP writes a basic
     /// security header on what it sends (Client Info, licensing); afterwards
     /// it writes none.
@@ -82,6 +86,7 @@ impl<S> Legacy<S> {
             server: None,
             cert: None,
             session: None,
+            message_channel: None,
             licensing: true,
             rx_raw: Vec::new(),
             rx_out: Vec::new(),
@@ -136,6 +141,7 @@ impl<S> Legacy<S> {
             }
             self.cert = Some(server.cert.clone());
             self.server = Some(server);
+            self.message_channel = message_channel(&pdu);
             return Ok(patched);
         }
         let Some(session) = self.session.as_mut() else { return Ok(pdu) };
@@ -210,10 +216,11 @@ impl<S> Legacy<S> {
             self.session = Some(Session::new(&self.client_random, &server.random));
         }
         let session = self.session.as_mut().unwrap();
-        let header = self.licensing && data.len() >= 4 && {
-            let flags = Sec::from_bits_retain(u16::from_le_bytes([data[0], data[1]]));
-            flags.intersects(Sec::INFO_PKT | Sec::LICENSE_PKT)
-        };
+        let header = data.len() >= 4
+            && (Some(msg.channel_id) == self.message_channel || self.licensing && {
+                let flags = Sec::from_bits_retain(u16::from_le_bytes([data[0], data[1]]));
+                flags.intersects(Sec::INFO_PKT | Sec::LICENSE_PKT)
+            });
         let (flags, mut body) = if header {
             (Sec::from_bits_retain(u16::from_le_bytes([data[0], data[1]])), data[4..].to_vec())
         } else {
@@ -431,6 +438,13 @@ fn strip_server_security(pdu: &[u8]) -> io::Result<(Vec<u8>, ServerKey)> {
     }
     set_per_len(&mut out, gcc_len_at, gcc.0 - shrink, gcc.1)?;
     Ok((out, server))
+}
+
+/// The server's MCS message channel id, if its Connect Response gives one.
+fn message_channel(pdu: &[u8]) -> Option<u16> {
+    let (_, _, start) = gcc_blocks(pdu, b"McDn").ok()?;
+    let (at, len) = find_block(pdu, start, SC_MCS_MSGCHANNEL)?;
+    (len >= 6).then(|| u16::from_le_bytes([pdu[at + 4], pdu[at + 5]]))
 }
 
 fn parse_server_security(block: &[u8]) -> io::Result<ServerKey> {
@@ -784,6 +798,10 @@ mod tests {
 
     /// A Connect Response from IronRDP's own encoder, around `security`.
     fn connect_response(security: ironrdp::pdu::gcc::ServerSecurityData) -> Vec<u8> {
+        connect_response_with(security, None)
+    }
+
+    fn connect_response_with(security: ironrdp::pdu::gcc::ServerSecurityData, message_channel: Option<u16>) -> Vec<u8> {
         use ironrdp::pdu::gcc::*;
         use ironrdp::pdu::mcs::{ConnectResponse, DomainParameters};
         let blocks = ServerGccBlocks {
@@ -793,7 +811,7 @@ mod tests {
             },
             network: ServerNetworkData { channel_ids: vec![1004, 1005], io_channel: 1003 },
             security,
-            message_channel: None,
+            message_channel: message_channel.map(|id| ServerMessageChannelData { mcs_message_channel_id: id }),
             multi_transport_channel: None,
         };
         let resp = ConnectResponse {
@@ -923,6 +941,51 @@ mod tests {
         let mut body = fp[11..].to_vec();
         server.open(fp[3..11].try_into().unwrap(), &mut body, false).unwrap();
         assert_eq!(body, [1, 2, 3, 4]);
+    }
+
+    /// An auto-detect response on the message channel keeps its basic
+    /// header, flagged as encrypted, as the server expects.
+    #[test]
+    fn message_channel_pdus_keep_their_security_header() {
+        use ironrdp::pdu::gcc::{EncryptionLevel, EncryptionMethod, ServerSecurityData};
+        let n: u32 = 3233;
+        let pdu = connect_response_with(
+            ServerSecurityData {
+                encryption_method: EncryptionMethod::BIT_128,
+                encryption_level: EncryptionLevel::High,
+                server_random: Some([8u8; 32]),
+                server_cert: proprietary_cert(&n.to_le_bytes()[..2], 17),
+            },
+            Some(1006),
+        );
+        let mut legacy = Legacy::with_random(io::Cursor::new(pdu), [6u8; 32]);
+        legacy.read(&mut [0u8; 1024]).unwrap();
+        assert_eq!(legacy.message_channel, Some(1006));
+        legacy.take_cert();
+        legacy.inner = io::Cursor::new(Vec::new());
+        let mut server = server_side(&[6u8; 32], &[8u8; 32]);
+
+        legacy.write_all(&send_data_request(1007, 1003, [&hex("40000000")[..], b"client info"].concat()).unwrap()).unwrap();
+        legacy.licensing = false;
+        // An RTT response: AUTODETECT_RSP (0x2000), then its body.
+        legacy.write_all(&send_data_request(1007, 1006, [&hex("00200000")[..], b"rtt"].concat()).unwrap()).unwrap();
+
+        let mut wire = std::mem::take(legacy.inner.get_mut());
+        let mut pdus = Vec::new();
+        while let Some(p) = take_pdu(&mut wire).unwrap() {
+            pdus.push(p);
+        }
+        let data = |p: &[u8]| match ironrdp::pdu::decode::<X224<McsMessage<'_>>>(p).unwrap().0 {
+            McsMessage::SendDataRequest(m) => m.user_data.into_owned(),
+            other => panic!("{other:?}"),
+        };
+        for (pdu, flags, plain) in [(&pdus[1], 0x0048u16, &b"client info"[..]), (&pdus[2], 0x2008, b"rtt")] {
+            let d = data(pdu);
+            assert_eq!(u16::from_le_bytes([d[0], d[1]]), flags);
+            let mut body = d[12..].to_vec();
+            server.open(d[4..12].try_into().unwrap(), &mut body, false).unwrap();
+            assert_eq!(body, plain);
+        }
     }
 
     /// The server's PDUs, read back the way IronRDP sees them, a byte at a
