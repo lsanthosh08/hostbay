@@ -31,7 +31,8 @@ pub enum In {
         password: String,
         width: u16,
         height: u16,
-        /// "auto" (TLS + CredSSP), "nla" or "tls" (no CredSSP, for xrdp).
+        /// "auto" (TLS + CredSSP), "nla", "tls" (no CredSSP, for xrdp) or
+        /// "legacy" (Standard RDP Security, no TLS: src/stdsec.rs).
         security: String,
     },
     /// Go's answer to `cert`: continue to credentials, or stop.

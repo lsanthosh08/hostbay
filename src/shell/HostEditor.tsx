@@ -738,6 +738,8 @@ export function HostEditor({
                 hint={
                   h.rdpSecurity === "tls" ? (
                     <span className="text-warning">{t("hostForm.rdpSecurity.tlsHint")}</span>
+                  ) : h.rdpSecurity === "legacy" ? (
+                    <span className="text-warning">{t("hostForm.rdpSecurity.legacyHint")}</span>
                   ) : h.rdpSecurity === "nla" ? (
                     t("hostForm.rdpSecurity.nlaHint")
                   ) : (
@@ -748,11 +750,12 @@ export function HostEditor({
                 <Select
                   className="w-full"
                   value={h.rdpSecurity ?? "auto"}
-                  onChange={(e) => set({ rdpSecurity: e.target.value as "auto" | "tls" | "nla" })}
+                  onChange={(e) => set({ rdpSecurity: e.target.value as "auto" | "tls" | "nla" | "legacy" })}
                 >
                   <option value="auto">{t("hostForm.rdpSecurity.auto")}</option>
                   <option value="tls">{t("hostForm.rdpSecurity.tls")}</option>
                   <option value="nla">{t("hostForm.rdpSecurity.nla")}</option>
+                  <option value="legacy">{t("hostForm.rdpSecurity.legacy")}</option>
                 </Select>
               </Field>
             )}

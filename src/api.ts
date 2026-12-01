@@ -96,7 +96,7 @@ export type Host = {
   kind?: HostKind | null;
   rdpPort?: number | null;
   // RDP security: "auto" (TLS+CredSSP), "tls" (no NLA — for xrdp/Linux), "nla".
-  rdpSecurity?: "auto" | "tls" | "nla" | null;
+  rdpSecurity?: "auto" | "tls" | "nla" | "legacy" | null;
   // MAC address for Wake-on-LAN (auto-detected on connect).
   mac?: string | null;
   // Host this one is reached through (ProxyJump), by host id.

@@ -101,7 +101,7 @@ type Connect struct {
 	Password   string
 	Width      int
 	Height     int
-	Security   string // auto | nla | tls
+	Security   string // auto | nla | tls | legacy (Standard RDP Security, chosen per host)
 }
 
 // Clipboard is the Hostbay window's clipboard (Wails' Clipboard).

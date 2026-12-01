@@ -619,7 +619,10 @@ fn build_config(
     // "tls" = TLS without CredSSP/NLA (xrdp / Linux hosts that don't do NLA).
     // "nla" = force CredSSP: only HYBRID(_EX) is offered, so the server
     // cannot downgrade to plain TLS. "auto" (default) = TLS + CredSSP.
-    let enable_credssp = security != "tls";
+    // "legacy" = only Standard RDP Security (src/stdsec.rs), never TLS: the
+    // user chose it for a server set to the legacy RDP Security Layer.
+    let legacy = security == "legacy";
+    let enable_credssp = security != "tls" && !legacy;
     // Client Info carries the password in every mode whatever this flag says;
     // the flag only lets the server use it instead of showing an empty logon
     // screen. That screen is where a server without NLA signs the user in.
@@ -627,9 +630,9 @@ fn build_config(
     connector::Config {
         credentials: Credentials::UsernamePassword { username, password },
         domain,
-        enable_tls: security != "nla",
+        enable_tls: security != "nla" && !legacy,
         enable_credssp,
-        enable_standard_rdp_security: false,
+        enable_standard_rdp_security: legacy,
         keyboard_type: KeyboardType::IBM_ENHANCED,
         keyboard_subtype: 0,
         keyboard_layout: 0,
@@ -783,8 +786,11 @@ mod danger {
     }
 }
 
-type UpgradedFramed =
-    ironrdp_blocking::Framed<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>;
+/// The connection under IronRDP: TLS, or Standard RDP Security.
+pub(crate) trait Stream: std::io::Read + std::io::Write {}
+impl<T: std::io::Read + std::io::Write> Stream for T {}
+
+type UpgradedFramed = ironrdp_blocking::Framed<Box<dyn Stream>>;
 
 /// Where `connect` dials and whom it talks to.
 pub struct Endpoint {
@@ -854,6 +860,15 @@ fn connect(
         .map_err(|e| fail(&e, security, "connect begin", false))?;
 
     let initial = framed.into_inner_no_leftover();
+    if security == "legacy" {
+        let framed = connect_legacy(out, rx, initial, should_upgrade, connector)?;
+        if let Some(s) = sock_handle {
+            let _ = s.set_read_timeout(Some(Duration::from_millis(12)));
+        }
+        let (result, framed) = framed;
+        // No NLA: the server checks the account only after it opens a session.
+        return Ok((result, framed, shared, mic, true));
+    }
     let (upgraded_stream, server_public_key, cert_der) = tls_upgrade(initial, &ep.target_host)?;
 
     // R28: no credential leaves before Hostbay has pinned or accepted this
@@ -864,7 +879,7 @@ fn connect(
     let upgraded = ironrdp_blocking::mark_as_upgraded(should_upgrade, &mut connector);
     // Only now does the connector know whether the server chose CredSSP.
     let no_nla = !connector.should_perform_credssp();
-    let mut upgraded_framed = ironrdp_blocking::Framed::new(upgraded_stream);
+    let mut upgraded_framed = ironrdp_blocking::Framed::new(Box::new(upgraded_stream) as Box<dyn Stream>);
 
     let mut net = sspi::network_client::reqwest_network_client::ReqwestNetworkClient;
     let result = ironrdp_blocking::connect_finalize(
@@ -889,14 +904,61 @@ fn connect(
     Ok((result, upgraded_framed, shared, mic, no_nla))
 }
 
+/// The rest of a connect over Standard RDP Security. connect_finalize would
+/// run every step at once; this runs them one at a time so the server's key
+/// is pinned (R28) right after its Connect Response arrives, before the steps
+/// that lead to the Client Info PDU and its password.
+fn connect_legacy(
+    out: &Sink,
+    rx: &Receiver<In>,
+    tcp: TcpStream,
+    should_upgrade: ironrdp_blocking::ShouldUpgrade,
+    mut connector: connector::ClientConnector,
+) -> Result<(connector::ConnectionResult, UpgradedFramed), ConnectFail> {
+    let stream = crate::stdsec::Legacy::new(tcp).map_err(|e| e.to_string())?;
+    let mut framed = ironrdp_blocking::Framed::new(stream);
+    let _ = ironrdp_blocking::mark_as_upgraded(should_upgrade, &mut connector);
+    let mut buf = ironrdp::core::WriteBuf::new();
+    let result = loop {
+        if connector.should_perform_multitransport() {
+            buf.clear();
+            let written = connector
+                .skip_multitransport(&mut buf)
+                .map_err(|e| fail(&e, "legacy", "connect", false))?;
+            if written.size().is_some() {
+                framed.write_all(buf.filled()).map_err(|e| format!("connection lost: {e}"))?;
+            }
+            continue;
+        }
+        let sent_credentials = !matches!(
+            connector.state,
+            connector::ClientConnectorState::BasicSettingsExchangeSendInitial { .. }
+                | connector::ClientConnectorState::BasicSettingsExchangeWaitResponse { .. }
+                | connector::ClientConnectorState::ChannelConnection { .. }
+        );
+        ironrdp_blocking::single_sequence_step(&mut framed, &mut connector, &mut buf)
+            .map_err(|e| fail(&e, "legacy", "connect", sent_credentials))?;
+        if let Some(cert) = framed.get_inner_mut().0.take_cert() {
+            out.send(&Out::Cert { der: base64::engine::general_purpose::STANDARD.encode(&cert) });
+            await_trust(rx)?;
+        }
+        if let connector::ClientConnectorState::Connected { result } = connector.state {
+            break result;
+        }
+    };
+    let (stream, leftover) = framed.into_inner();
+    Ok((result, ironrdp_blocking::Framed::new_with_leftover(Box::new(stream) as Box<dyn Stream>, leftover)))
+}
+
 /// The host form's labels for each RDP security choice, named in messages
 /// that tell the user what to change (`hostForm.rdpSecurity.*` in
 /// src/i18n/en.ts; a test keeps them equal).
 const LABEL_AUTO: &str = "Automatic: NLA, or the Windows logon screen if NLA fails";
 const LABEL_NLA: &str = "NLA only, never the logon screen";
+const LABEL_LEGACY: &str = "Legacy RDP Security Layer: no TLS, weak encryption";
 
-const LEGACY_LAYER: &str = "This server is set to the legacy RDP Security Layer, which Hostbay does not support: it does not prove the server's identity and its encryption is weak. The server's administrator can set its security layer to Negotiate or SSL (TLS).";
-const TOO_OLD: &str = "This server is too old to offer TLS: it offers only the legacy RDP security layer, which Hostbay does not support because it does not prove the server's identity and its encryption is weak.";
+const LEGACY_LAYER: &str = "This server is set to the legacy RDP Security Layer, which does not prove the server's identity and encrypts weakly. Its administrator can set its security layer to Negotiate or SSL (TLS). To connect to it as it is, set RDP security to \"Legacy RDP Security Layer: no TLS, weak encryption\".";
+const TOO_OLD: &str = "This server is too old to offer TLS: it offers only the legacy RDP Security Layer, which does not prove the server's identity and encrypts weakly. To connect to it anyway, set RDP security to \"Legacy RDP Security Layer: no TLS, weak encryption\".";
 const OLD_TLS: &str = "This server offers only TLS versions or cipher suites older than Hostbay supports (TLS 1.2 or 1.3 with modern ciphers).";
 
 /// Why one connect attempt failed, and what may follow it.
@@ -948,7 +1010,7 @@ fn explain(e: &connector::ConnectorError, security: &str) -> (Option<String>, bo
     match e.kind() {
         connector::ConnectorErrorKind::Negotiation(f) => {
             let why = match f.code() {
-                FailureCode::HYBRID_REQUIRED_BY_SERVER if security == "tls" => {
+                FailureCode::HYBRID_REQUIRED_BY_SERVER if security == "tls" || security == "legacy" => {
                     format!("This server requires NLA. Set RDP security to \"{LABEL_AUTO}\" or \"{LABEL_NLA}\".")
                 }
                 // "auto" offers NLA, so this is its fallback to the logon
@@ -1560,10 +1622,14 @@ mod tests {
         assert!(tls.enable_tls && !tls.enable_credssp);
         let auto = cfg("auto");
         assert!(auto.enable_tls && auto.enable_credssp);
-        // No mode, and so no fallback, ever offers a connection without TLS.
+        // No mode but the one the user chose for it, and so no fallback,
+        // ever offers a connection without TLS.
         for mode in [nla, tls, auto] {
             assert!(!mode.enable_standard_rdp_security);
         }
+        let legacy = cfg("legacy");
+        assert!(legacy.enable_standard_rdp_security && !legacy.enable_tls && !legacy.enable_credssp);
+        assert_eq!(fallback_security("legacy", &ConnectFail { message: String::new(), sent_credentials: false, logon_screen_can_help: true }, false), None);
     }
 
     /// A stream whose reads return the queued results in order.
@@ -1672,6 +1738,13 @@ mod tests {
         // The raw cause stays after the explanation.
         assert!(refusal("auto", FailureCode::SSL_NOT_ALLOWED_BY_SERVER).contains("(connect begin: "));
 
+        // Both name the choice that connects to such a server.
+        assert!(LEGACY_LAYER.contains(&format!("\"{LABEL_LEGACY}\"")) && TOO_OLD.contains(&format!("\"{LABEL_LEGACY}\"")));
+        let m = refusal("legacy", FailureCode::HYBRID_REQUIRED_BY_SERVER);
+        assert!(m.starts_with("This server requires NLA.") && m.contains(LABEL_AUTO), "{m}");
+        let m = refusal("legacy", FailureCode::SSL_REQUIRED_BY_SERVER);
+        assert!(m.starts_with("This server has NLA turned off") && m.contains(LABEL_AUTO), "{m}");
+
         // A server from before negotiation existed answers without choosing.
         let old = ConnectionConfirm::Response { flags: ResponseFlags::empty(), protocol: SecurityProtocol::empty() };
         let f = fail(&negotiate("auto", old), "auto", "connect begin", false);
@@ -1760,7 +1833,7 @@ mod tests {
     #[test]
     fn messages_name_the_host_form_labels() {
         let en = include_str!("../../src/i18n/en.ts");
-        for (key, label) in [("auto", LABEL_AUTO), ("nla", LABEL_NLA)] {
+        for (key, label) in [("auto", LABEL_AUTO), ("nla", LABEL_NLA), ("legacy", LABEL_LEGACY)] {
             let line = format!("\"hostForm.rdpSecurity.{key}\": \"{label}\",");
             assert!(en.contains(&line), "en.ts lacks {line}");
         }
@@ -1768,7 +1841,7 @@ mod tests {
 
     #[test]
     fn a_saved_password_signs_in_at_the_logon_screen() {
-        for mode in ["auto", "nla", "tls"] {
+        for mode in ["auto", "nla", "tls", "legacy"] {
             let with = build_config("me".into(), "pw".into(), None, 800, 600, mode);
             assert!(with.autologon, "{mode}");
             let without = build_config("me".into(), String::new(), None, 800, 600, mode);

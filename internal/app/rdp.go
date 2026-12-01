@@ -61,7 +61,7 @@ func (s *RdpService) RdpConnect(ctx context.Context, hostID string, width, heigh
 	if h.RdpSecurity != nil && *h.RdpSecurity != "" {
 		security = *h.RdpSecurity
 	}
-	if security != "auto" && security != "nla" && security != "tls" {
+	if security != "auto" && security != "nla" && security != "tls" && security != "legacy" {
 		return "", errors.New("unknown RDP security mode " + strconv.Quote(security))
 	}
 	path, err := s.helper()

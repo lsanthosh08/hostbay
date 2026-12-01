@@ -93,3 +93,27 @@ func TestRdpConnectRefusesSillySizes(t *testing.T) {
 		t.Fatal("width 0 was accepted")
 	}
 }
+
+func TestRdpConnectTakesTheLegacySecurityLayerOnlyByName(t *testing.T) {
+	t.Setenv("FAKE_RDP_MODE", "")
+	hosts, creds, dir := newHostService(t, fakeVerifier(secrets.Passed))
+	s := NewRdpService(creds, nil, tlstrust.New(dir))
+	s.emit = func(string, any) {}
+	helper := fakeRdpHelper(t)
+	s.helper = func() (string, error) { return helper, nil }
+	save := func(security string) string {
+		kind, pw := "rdp", "Rdp-Secret-42!"
+		h, err := hosts.SaveHost(Host{Alias: "old-" + security, Hostname: "old.example.test", User: "me", Kind: &kind, Password: &pw, RdpSecurity: &security})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.ID
+	}
+	// The helper gets "legacy" and asks for its key to be trusted first.
+	if _, err := s.RdpConnect(context.Background(), save("legacy"), 1280, 800); apperr.CodeOf(err) != apperr.HostKeyUnknown {
+		t.Fatalf("legacy: err = %v", err)
+	}
+	if _, err := s.RdpConnect(context.Background(), save("rdp"), 1280, 800); err == nil || apperr.CodeOf(err) == apperr.HostKeyUnknown {
+		t.Fatalf("an unknown mode reached the helper: %v", err)
+	}
+}
