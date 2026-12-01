@@ -10,6 +10,7 @@ mod clipboard_windows;
 mod pasteboard;
 mod protocol;
 mod rdp;
+mod stdsec;
 
 use protocol::{In, Out, Sink};
 use std::io::BufRead;

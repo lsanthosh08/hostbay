@@ -718,7 +718,7 @@ fn tls_upgrade(
     Ok((tls, pubkey, der))
 }
 
-fn extract_pubkey(cert: &[u8]) -> AppResult<Vec<u8>> {
+pub(crate) fn extract_pubkey(cert: &[u8]) -> AppResult<Vec<u8>> {
     use x509_cert::der::Decode as _;
     let cert = x509_cert::Certificate::from_der(cert)
         .map_err(|e| String::from(format!("parse cert: {e}")))?;

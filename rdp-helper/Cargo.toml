@@ -24,6 +24,12 @@ cpal = "0.15"
 sspi = { version = "0.23", features = ["network_client"] }
 rustls = { version = "0.23", features = ["ring"] }
 x509-cert = "0.2"
+# Standard RDP Security (src/stdsec.rs): IronRDP has no RC4 key exchange.
+md-5 = "0.11"
+sha1 = "0.11"
+num-bigint = "0.4"
+pkcs1 = "0.7"
+getrandom = "0.2"
 
 # Native macOS clipboard, including file lists (NSPasteboard).
 [target.'cfg(target_os = "macos")'.dependencies]
