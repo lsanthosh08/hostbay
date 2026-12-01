@@ -692,13 +692,7 @@ fn tls_upgrade(
     Vec<u8>,
     Vec<u8>,
 )> {
-    let mut config = rustls::client::ClientConfig::builder()
-        .dangerous()
-        .with_custom_certificate_verifier(std::sync::Arc::new(danger::NoChainVerify::new()))
-        .with_no_client_auth();
-    config.resumption = rustls::client::Resumption::disabled();
-    let config = std::sync::Arc::new(config);
-
+    let config = tls_config()?;
     let sni = server_name
         .to_string()
         .try_into()
@@ -719,6 +713,27 @@ fn tls_upgrade(
     let pubkey = extract_pubkey(cert.as_ref())?;
     let der = cert.as_ref().to_vec();
     Ok((tls, pubkey, der))
+}
+
+/// Both rustls providers are compiled in (ring here, aws-lc-rs through sspi),
+/// so rustls cannot pick one by itself and panics if left to: choose ring for
+/// every TLS user in the process, sspi's HTTPS client for a KDC proxy too.
+pub(crate) fn use_ring_for_tls() {
+    // Err only means a default is already installed.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+/// The TLS client config: any chain, the leaf checked by Hostbay's pin.
+fn tls_config() -> AppResult<std::sync::Arc<rustls::ClientConfig>> {
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let mut config = rustls::client::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| String::from(format!("tls config: {e}")))?
+        .dangerous()
+        .with_custom_certificate_verifier(std::sync::Arc::new(danger::NoChainVerify::new()))
+        .with_no_client_auth();
+    config.resumption = rustls::client::Resumption::disabled();
+    Ok(std::sync::Arc::new(config))
 }
 
 pub(crate) fn extract_pubkey(cert: &[u8]) -> AppResult<Vec<u8>> {
@@ -1530,6 +1545,23 @@ fn run_active(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Both rustls providers are compiled in (ring here, aws-lc-rs through
+    /// sspi), so a config that leaves the choice to rustls panics.
+    #[test]
+    fn the_tls_config_builds() {
+        let config = tls_config().unwrap();
+        assert!(config.crypto_provider().cipher_suites.iter().any(|s| s.version() == &rustls::version::TLS12));
+    }
+
+    /// sspi's reqwest client has no provider of its own and panics without
+    /// a process default.
+    #[test]
+    fn a_process_tls_provider_is_installed() {
+        use_ring_for_tls();
+        use_ring_for_tls();
+        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+    }
 
     // A copied folder must flatten to: the dir descriptor (no relative_path) +
     // each child carrying the Windows-separated relative_path, and dl_target

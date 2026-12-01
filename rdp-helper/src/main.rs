@@ -17,6 +17,7 @@ use std::io::BufRead;
 use std::sync::mpsc;
 
 fn main() {
+    rdp::use_ring_for_tls();
     let out = Sink::stdout();
     out.send(&Out::Hello { version: protocol::VERSION });
 
