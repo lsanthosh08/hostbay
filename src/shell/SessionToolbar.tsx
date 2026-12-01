@@ -27,7 +27,7 @@ export function SessionToolbar({ onEditHost }: { onEditHost: () => void }) {
         <StatusDot status={active.status} />
         <span className={stateLabel}>{connLabel(active)}</span>
       </span>
-      <span className="flex-1 text-sm text-muted font-mono truncate min-w-0 allow-select">{sessionAddress(active)}</span>
+      <span className="flex-1 text-sm text-muted font-mono truncate min-w-0 allow-select">{sessionAddress(active, views[active.sessionId])}</span>
       {options.length > 1 && !active.dialing && (
         <SegmentedControl
           label={t("view.label")}

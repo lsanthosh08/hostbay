@@ -8,6 +8,7 @@ import { Button } from "../ui/Button";
 import { Spinner } from "../ui/kit";
 import { Select } from "../ui/Select";
 import { StatusDot } from "../ui/StatusDot";
+import { rdpAddress } from "../state/sessions";
 
 // Map a browser KeyboardEvent.code to a PC set-1 scancode. Covers the common
 // keys; extend as needed. ponytail: partial table — add rows when a key is
@@ -242,7 +243,7 @@ export function RdpTab({
       <div className="px-3 py-1.5 text-xs flex items-center gap-2 bg-surface text-fg border-b border-line">
         <StatusDot status={live ? "live" : status === "connecting" ? "connecting" : status === "error" ? "error" : undefined} />
         <span>
-          {host.user}@{host.hostname}:{host.port || 3389}
+          {rdpAddress(host)}
         </span>
         <span className="text-muted">
           {status === "idle" && t("rdp.notConnected")}
@@ -271,7 +272,7 @@ export function RdpTab({
               <div>
                 <div className="font-semibold mb-1">{t("rdp.title")}</div>
                 <div className="text-sm opacity-60">
-                  {host.user}@{host.hostname}:{host.port || 3389}
+                  {rdpAddress(host)}
                 </div>
               </div>
               {(status === "error" || status === "closed") && errMsg && (

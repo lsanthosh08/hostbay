@@ -44,7 +44,7 @@ const item = "inline-flex items-center gap-1.5 px-2 h-full hover:bg-hover hover:
 /** The bottom line: the active session, running tunnels, transfers (U17)
  *  and sync. */
 export function StatusBar({ sync, onTunnels, onSync }: { sync: SyncState; onTunnels: () => void; onSync: () => void }) {
-  const { active } = useSessions();
+  const { active, views } = useSessions();
   const tunnels = Object.values(useTunnelStates()).filter(isRunning).length;
   const { open: transfersOpen, active: moving, waiting } = useTransfersPanel();
   const { setOpen: setTransfersOpen } = useTransferActions();
@@ -55,7 +55,7 @@ export function StatusBar({ sync, onTunnels, onSync }: { sync: SyncState; onTunn
           <>
             <StatusDot status={active.status} />
             <span className="shrink-0">{connLabel(active)}</span>
-            <span className="truncate font-mono">{sessionAddress(active)}</span>
+            <span className="truncate font-mono">{sessionAddress(active, views[active.sessionId])}</span>
           </>
         ) : (
           t("statusBar.noSession")

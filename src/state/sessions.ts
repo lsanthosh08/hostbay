@@ -125,8 +125,12 @@ export function vpnTabNote(
 /** The port a database server listens on when its host leaves it 0. */
 const DB_PORTS = { postgres: 5432, mysql: 3306, mssql: 1433, oracle: 1521 } as const;
 
-/** Where a session is connected, for the toolbar and the status bar. */
-export function sessionAddress(c: Connection): string {
+/** Where an RDP host's desktop is: its RDP port, never its SSH one. */
+export const rdpAddress = (h: Host) => `${h.user}@${h.hostname}:${h.rdpPort || 3389}`;
+
+/** Where a session is connected, for the toolbar and the status bar: the
+ *  desktop's address on an RDP host's Remote Desktop view, else the SSH one. */
+export function sessionAddress(c: Connection, view?: TabKey): string {
   if (c.term?.kind === "local") return t("session.localShell");
   // A serial port's stand-in host is already named "port @ baud".
   if (c.term) return c.host.alias;
@@ -142,6 +146,7 @@ export function sessionAddress(c: Connection): string {
     return `${h.user ? `${h.user}@` : ""}${h.hostname}:${h.port || (h.kind === "redis" ? 6379 : 27017)}${h.database ? `/${h.database}` : ""}`;
   if (h.kind === "elasticsearch" || h.kind === "rqlite") return h.url ?? "";
   if (h.kind && h.kind in DB_PORTS) return `${h.user}@${h.hostname}:${h.port || DB_PORTS[h.kind as keyof typeof DB_PORTS]}${h.database ? `/${h.database}` : ""}`;
+  if (h.kind === "rdp" && (c.sshless || view === "rdp")) return rdpAddress(h);
   const at = `${c.host.hostname}:${c.host.port}`;
   if (c.x11) return t("session.x11Desktop", { address: `${c.host.user}@${at}` });
   return c.host.kind === "telnet" || c.host.kind === "tcp" ? at : `${c.host.user}@${at}`;

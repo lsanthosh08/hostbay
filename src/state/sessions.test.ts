@@ -131,6 +131,17 @@ describe("sessions reducer", () => {
     expect(s.views).toEqual({ v2: "vnc" });
   });
 
+  // The RDP view dials the RDP port (3389 unless set), not the SSH one.
+  it("shows an RDP host's desktop at its RDP port", () => {
+    const win: Host = { ...host("win"), kind: "rdp", user: "me" };
+    expect(sessionAddress({ sessionId: "r", host: win, status: "live", sshless: true })).toBe("me@win.lan:3389");
+    expect(sessionAddress({ sessionId: "r", host: { ...win, rdpPort: 3390 }, status: "live", sshless: true })).toBe("me@win.lan:3390");
+    // With SSH too, only the Remote Desktop view shows the RDP port.
+    const both: Connection = { sessionId: "r", host: win, status: "live" };
+    expect(sessionAddress(both, "rdp")).toBe("me@win.lan:3389");
+    expect(sessionAddress(both, "dashboard")).toBe("me@win.lan:22");
+  });
+
   // R46: a SPICE host is its screen only, with no user, and its tab takes
   // the spiceId once signed in.
   it("shows a SPICE host as its screen only", () => {
