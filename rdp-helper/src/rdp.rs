@@ -961,6 +961,8 @@ fn connect_legacy(
 /// src/i18n/en.ts; a test keeps them equal).
 const LABEL_AUTO: &str = "Automatic: NLA, or the Windows logon screen if NLA fails";
 const LABEL_NLA: &str = "NLA only, never the logon screen";
+// LEGACY_LAYER and TOO_OLD spell this one out; a test keeps them equal.
+#[cfg(test)]
 const LABEL_LEGACY: &str = "Legacy RDP Security Layer: no TLS, weak encryption";
 
 const LEGACY_LAYER: &str = "This server is set to the legacy RDP Security Layer, which does not prove the server's identity and encrypts weakly. Its administrator can set its security layer to Negotiate or SSL (TLS). To connect to it as it is, set RDP security to \"Legacy RDP Security Layer: no TLS, weak encryption\".";
