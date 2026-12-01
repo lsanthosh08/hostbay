@@ -861,11 +861,11 @@ fn connect(
 
     let initial = framed.into_inner_no_leftover();
     if security == "legacy" {
-        let framed = connect_legacy(out, rx, initial, should_upgrade, connector)?;
+        let (result, framed) = connect_legacy(out, rx, initial, should_upgrade, connector)?;
+        // The active loop's short read timeout, as at the end of this function.
         if let Some(s) = sock_handle {
             let _ = s.set_read_timeout(Some(Duration::from_millis(12)));
         }
-        let (result, framed) = framed;
         // No NLA: the server checks the account only after it opens a session.
         return Ok((result, framed, shared, mic, true));
     }
@@ -920,13 +920,19 @@ fn connect_legacy(
     let _ = ironrdp_blocking::mark_as_upgraded(should_upgrade, &mut connector);
     let mut buf = ironrdp::core::WriteBuf::new();
     let result = loop {
+        // Multitransport comes after Client Info and licensing: the
+        // password has gone, so a failure here must not be retried as if not.
         if connector.should_perform_multitransport() {
             buf.clear();
             let written = connector
                 .skip_multitransport(&mut buf)
-                .map_err(|e| fail(&e, "legacy", "connect", false))?;
+                .map_err(|e| fail(&e, "legacy", "connect", true))?;
             if written.size().is_some() {
-                framed.write_all(buf.filled()).map_err(|e| format!("connection lost: {e}"))?;
+                framed.write_all(buf.filled()).map_err(|e| ConnectFail {
+                    message: format!("connection lost: {e}"),
+                    sent_credentials: true,
+                    logon_screen_can_help: false,
+                })?;
             }
             continue;
         }
