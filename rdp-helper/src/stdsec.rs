@@ -186,7 +186,12 @@ impl<S> Legacy<S> {
         let mut out = Vec::new();
         let data = msg.user_data.as_ref();
         if self.session.is_none() {
-            // The first data PDU is Client Info: exchange keys right before it.
+            // The first data PDU is Client Info, with the password: the
+            // caller must have taken the server's key to pin it first.
+            if self.cert.is_some() {
+                return Err(bad("the server's key was not pinned before the password"));
+            }
+            // Exchange keys right before Client Info.
             let exchange = security_exchange(server, &self.client_random);
             out = send_data_request(msg.initiator_id, msg.channel_id, exchange)?;
             self.session = Some(Session::new(&self.client_random, &server.random));
@@ -794,6 +799,31 @@ mod tests {
         assert!(err.to_string().contains("no encryption"), "{err}");
         // The read error ends the connect before IronRDP gets to Client Info.
         assert!(legacy.take_cert().is_none() && legacy.server.is_none());
+    }
+
+    /// R28: Client Info, which carries the password, cannot leave before the
+    /// caller has taken the server's key to pin it.
+    #[test]
+    fn the_server_key_is_handed_over_before_client_info() {
+        use ironrdp::pdu::gcc::{EncryptionLevel, EncryptionMethod, ServerSecurityData};
+        let n: u32 = 3233;
+        let cert = proprietary_cert(&n.to_le_bytes()[..2], 17);
+        let pdu = connect_response(ServerSecurityData {
+            encryption_method: EncryptionMethod::BIT_128,
+            encryption_level: EncryptionLevel::High,
+            server_random: Some([0x5A; 32]),
+            server_cert: cert.clone(),
+        });
+        let mut legacy = Legacy::with_random(io::Cursor::new(pdu), [1; 32]);
+        legacy.read(&mut [0u8; 1024]).unwrap();
+        let info = send_data_request(1007, 1003, [&hex("40000000")[..], b"client info"].concat()).unwrap();
+        let err = legacy.write_all(&info).unwrap_err();
+        assert!(err.to_string().contains("not pinned"), "{err}");
+        assert!(legacy.session.is_none());
+        assert_eq!(legacy.take_cert(), Some(cert));
+        assert_eq!(legacy.take_cert(), None);
+        legacy.write_all(&info).unwrap();
+        assert!(legacy.session.is_some());
     }
 
     /// Someone in the path can rewrite the client's offer to 40-bit; the
