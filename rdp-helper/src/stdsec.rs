@@ -21,12 +21,10 @@ use md5::Md5;
 use num_bigint::BigUint;
 use sha1::{Digest, Sha1};
 
-/// Encryption methods the client offers: 40, 56 and 128-bit RC4, never FIPS.
-const OFFERED_METHODS: u32 = METHOD_40 | METHOD_56 | METHOD_128;
-const METHOD_40: u32 = 0x01;
+/// The only encryption method the client offers or accepts: 128-bit RC4. The
+/// offer travels unauthenticated, so offering 40 or 56-bit as well would let
+/// someone in the path pick a key short enough to brute-force the password.
 const METHOD_128: u32 = 0x02;
-const METHOD_56: u32 = 0x08;
-const METHOD_FIPS: u32 = 0x10;
 
 const CS_SECURITY: u16 = 0xC002;
 const SC_SECURITY: u16 = 0x0C02;
@@ -121,8 +119,11 @@ impl<S> Legacy<S> {
             if server.method == 0 {
                 return Err(bad("the server offered no encryption, so Hostbay did not send the password"));
             }
-            if server.method == METHOD_FIPS || server.method & OFFERED_METHODS == 0 {
-                return Err(bad(format!("the server chose encryption method {:#x}, which Hostbay does not offer", server.method)));
+            if server.method != METHOD_128 {
+                return Err(bad(format!(
+                    "the server chose encryption method {:#x}, but Hostbay accepts only 128-bit RC4: set the server's encryption level to Client Compatible or High",
+                    server.method
+                )));
             }
             self.cert = Some(server.cert.clone());
             self.server = Some(server);
@@ -188,7 +189,7 @@ impl<S> Legacy<S> {
             // The first data PDU is Client Info: exchange keys right before it.
             let exchange = security_exchange(server, &self.client_random);
             out = send_data_request(msg.initiator_id, msg.channel_id, exchange)?;
-            self.session = Some(Session::new(&self.client_random, &server.random, server.method));
+            self.session = Some(Session::new(&self.client_random, &server.random));
         }
         let session = self.session.as_mut().unwrap();
         let header = self.licensing && data.len() >= 4 && {
@@ -356,7 +357,7 @@ fn offer_encryption(pdu: &mut [u8]) -> io::Result<()> {
     if len < 12 {
         return Err(bad("short client security block"));
     }
-    pdu[at + 4..at + 8].copy_from_slice(&OFFERED_METHODS.to_le_bytes());
+    pdu[at + 4..at + 8].copy_from_slice(&METHOD_128.to_le_bytes());
     Ok(())
 }
 
@@ -537,31 +538,16 @@ fn hash48(secret: &[u8], labels: [&[u8]; 3], client: &[u8], server: &[u8]) -> Ve
     labels.iter().flat_map(|l| salted_hash(secret, l, client, server)).collect()
 }
 
-/// 40 and 56-bit keys are 8 bytes whose first 3 or 1 bytes are fixed.
-fn salt(key: &mut Vec<u8>, method: u32) {
-    let fixed: &[u8] = match method {
-        METHOD_40 => &[0xD1, 0x26, 0x9E],
-        METHOD_56 => &[0xD1],
-        _ => return,
-    };
-    key.truncate(8);
-    key[..fixed.len()].copy_from_slice(fixed);
-}
-
-/// The client's MAC key and RC4 keys (MS-RDPBCGR 5.3.5.1).
-fn session_keys(client: &[u8; 32], server: &[u8; 32], method: u32) -> [Vec<u8>; 3] {
+/// The client's MAC key and 128-bit RC4 keys (MS-RDPBCGR 5.3.5.1).
+fn session_keys(client: &[u8; 32], server: &[u8; 32]) -> [Vec<u8>; 3] {
     let pre_master = [&client[..24], &server[..24]].concat();
     let master = hash48(&pre_master, [b"A", b"BB", b"CCC"], client, server);
     let blob = hash48(&master, [b"X", b"YY", b"ZZZ"], client, server);
-    let mut keys = [
+    [
         blob[..16].to_vec(),
         md5(&[&blob[32..48], client, server]).to_vec(), // encrypt
         md5(&[&blob[16..32], client, server]).to_vec(), // decrypt
-    ];
-    for k in &mut keys {
-        salt(k, method);
-    }
-    keys
+    ]
 }
 
 /// The 8-byte MAC of `data` (MS-RDPBCGR 5.3.6.1), salted with the count of
@@ -604,7 +590,6 @@ impl Rc4 {
 
 /// One direction's RC4 stream, with its key updates (MS-RDPBCGR 5.3.7).
 struct Cipher {
-    method: u32,
     initial: Vec<u8>,
     key: Vec<u8>,
     rc4: Rc4,
@@ -614,8 +599,8 @@ struct Cipher {
 }
 
 impl Cipher {
-    fn new(key: Vec<u8>, method: u32) -> Self {
-        Self { method, rc4: Rc4::new(&key), initial: key.clone(), key, uses: 0, count: 0 }
+    fn new(key: Vec<u8>) -> Self {
+        Self { rc4: Rc4::new(&key), initial: key.clone(), key, uses: 0, count: 0 }
     }
 
     fn apply(&mut self, data: &mut [u8]) {
@@ -623,7 +608,6 @@ impl Cipher {
             let sha = sha1(&[&self.initial, &PAD1, &self.key]);
             let mut key = md5(&[&self.initial, &PAD2, &sha])[..self.initial.len()].to_vec();
             Rc4::new(&key.clone()).apply(&mut key);
-            salt(&mut key, self.method);
             self.rc4 = Rc4::new(&key);
             self.key = key;
             self.uses = 0;
@@ -641,9 +625,9 @@ struct Session {
 }
 
 impl Session {
-    fn new(client: &[u8; 32], server: &[u8; 32], method: u32) -> Self {
-        let [sign, encrypt, decrypt] = session_keys(client, server, method);
-        Self { sign, encrypt: Cipher::new(encrypt, method), decrypt: Cipher::new(decrypt, method) }
+    fn new(client: &[u8; 32], server: &[u8; 32]) -> Self {
+        let [sign, encrypt, decrypt] = session_keys(client, server);
+        Self { sign, encrypt: Cipher::new(encrypt), decrypt: Cipher::new(decrypt) }
     }
 
     /// Encrypt `data` in place and return its MAC.
@@ -682,34 +666,18 @@ mod tests {
         assert_eq!(d, hex("45a01f645fc35b383552544b9bf5"));
     }
 
-    #[test]
-    fn forty_and_fifty_six_bit_keys_are_salted() {
-        let c = [1u8; 32];
-        let s = [2u8; 32];
-        let [sign, enc, dec] = session_keys(&c, &s, METHOD_40);
-        for k in [&sign, &enc, &dec] {
-            assert_eq!(k.len(), 8);
-            assert_eq!(&k[..3], &[0xD1, 0x26, 0x9E]);
-        }
-        let [sign, ..] = session_keys(&c, &s, METHOD_56);
-        assert_eq!((sign.len(), sign[0]), (8, 0xD1));
-        let [sign, enc, dec] = session_keys(&c, &s, METHOD_128);
-        assert_eq!((sign.len(), enc.len(), dec.len()), (16, 16, 16));
-        assert_ne!(enc, dec);
-    }
-
     /// A server's side of one session: its encrypt key is the client's
     /// decrypt key and the other way round.
-    fn server_side(client: &[u8; 32], server: &[u8; 32], method: u32) -> Session {
-        let [sign, encrypt, decrypt] = session_keys(client, server, method);
-        Session { sign, encrypt: Cipher::new(decrypt, method), decrypt: Cipher::new(encrypt, method) }
+    fn server_side(client: &[u8; 32], server: &[u8; 32]) -> Session {
+        let [sign, encrypt, decrypt] = session_keys(client, server);
+        Session { sign, encrypt: Cipher::new(decrypt), decrypt: Cipher::new(encrypt) }
     }
 
     #[test]
     fn keys_update_after_4096_pdus_on_both_sides() {
         let (c, s) = ([7u8; 32], [9u8; 32]);
-        let mut client = Session::new(&c, &s, METHOD_128);
-        let mut server = server_side(&c, &s, METHOD_128);
+        let mut client = Session::new(&c, &s);
+        let mut server = server_side(&c, &s);
         for i in 0..5000u32 {
             let mut d = i.to_le_bytes().to_vec();
             let sig = client.seal(&mut d);
@@ -727,8 +695,8 @@ mod tests {
     #[test]
     fn salted_macs_count_earlier_pdus() {
         let (c, s) = ([3u8; 32], [4u8; 32]);
-        let mut server = server_side(&c, &s, METHOD_56);
-        let mut client = Session::new(&c, &s, METHOD_56);
+        let mut server = server_side(&c, &s);
+        let mut client = Session::new(&c, &s);
         for n in 0..3u32 {
             let mut d = b"update".to_vec();
             let sig = mac(&server.sign, &d, Some(n));
@@ -828,6 +796,26 @@ mod tests {
         assert!(legacy.take_cert().is_none() && legacy.server.is_none());
     }
 
+    /// Someone in the path can rewrite the client's offer to 40-bit; the
+    /// server's answer shows it, and the connect stops before the password.
+    #[test]
+    fn a_server_choosing_a_short_key_is_refused() {
+        use ironrdp::pdu::gcc::{EncryptionLevel, EncryptionMethod, ServerSecurityData};
+        let n: u32 = 3233;
+        for method in [EncryptionMethod::BIT_40, EncryptionMethod::BIT_56, EncryptionMethod::FIPS] {
+            let pdu = connect_response(ServerSecurityData {
+                encryption_method: method,
+                encryption_level: EncryptionLevel::ClientCompatible,
+                server_random: Some([0x5A; 32]),
+                server_cert: proprietary_cert(&n.to_le_bytes()[..2], 17),
+            });
+            let mut legacy = Legacy::with_random(io::Cursor::new(pdu), [1; 32]);
+            let err = legacy.read(&mut [0u8; 64]).unwrap_err();
+            assert!(err.to_string().contains("only 128-bit"), "{err}");
+            assert!(legacy.take_cert().is_none() && legacy.server.is_none());
+        }
+    }
+
     #[test]
     fn the_server_security_block_is_hidden_from_ironrdp() {
         use ironrdp::pdu::gcc::{EncryptionLevel, EncryptionMethod, ServerSecurityData};
@@ -858,7 +846,7 @@ mod tests {
         let mut legacy = Legacy::with_random(Vec::new(), [6u8; 32]);
         legacy.server =
             Some(ServerKey { method: METHOD_128, random: [8u8; 32], cert, modulus: n.into(), exponent: 17u32.into(), len: 2 });
-        let mut server = server_side(&[6u8; 32], &[8u8; 32], METHOD_128);
+        let mut server = server_side(&[6u8; 32], &[8u8; 32]);
 
         // Client Info: IronRDP writes INFO_PKT and its own basic header.
         let info = [&hex("40000000")[..], b"client info"].concat();
@@ -912,7 +900,7 @@ mod tests {
             }
         }
         let (c, s) = ([6u8; 32], [8u8; 32]);
-        let mut server = server_side(&c, &s, METHOD_128);
+        let mut server = server_side(&c, &s);
         let seal = |server: &mut Session, flags: u16, body: &[u8]| {
             let mut body = body.to_vec();
             let sig = server.seal(&mut body);
@@ -930,7 +918,7 @@ mod tests {
         let wire = [indication(license), indication(demand), fp].concat();
 
         let mut legacy = Legacy::with_random(Drip(wire, 0), c);
-        legacy.session = Some(Session::new(&c, &s, METHOD_128));
+        legacy.session = Some(Session::new(&c, &s));
         let mut got = Vec::new();
         let mut buf = [0u8; 64];
         loop {

@@ -776,7 +776,7 @@ export const en = {
   "hostForm.rdpSecurity.autoHint": "Uses NLA when the server offers it. If the server has NLA off, or NLA refuses an expired password, Hostbay opens the Windows logon screen instead and says so. The certificate is checked either way.",
   "hostForm.rdpSecurity.tlsHint": "No NLA: the server opens a desktop session before it checks the account, and the password goes to the Windows logon screen inside it. The certificate is still checked.",
   "hostForm.rdpSecurity.nlaHint": "Refuses servers without NLA. An expired password must then be changed from another computer.",
-  "hostForm.rdpSecurity.legacyHint": "Only for a server set to the legacy RDP Security Layer. Nothing proves the server is the one you mean: Hostbay pins its key on first use, but someone on the network path at that moment can pose as it and read your password. Its RC4 encryption is weak, and there is no NLA. Hostbay keeps using this layer even after the server is set to Negotiate or SSL (TLS), so switch back to Automatic then.",
+  "hostForm.rdpSecurity.legacyHint": "Only for a server set to the legacy RDP Security Layer. There is no TLS and no NLA. Hostbay pins the server's key on first use and accepts only 128-bit RC4, but that key is often only 512 bits: someone who records any connection may break it later and read your password. Use this only on a network you trust, and change the server to Negotiate or SSL (TLS) when you can. Hostbay keeps using this layer after that change, so switch back to Automatic then.",
   "hostForm.wol": "Wake-on-LAN",
   "hostForm.mac": "MAC address",
   "hostForm.macHint": "Filled in when you connect, if the host reports one.",
