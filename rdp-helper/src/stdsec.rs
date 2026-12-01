@@ -25,6 +25,8 @@ use sha1::{Digest, Sha1};
 /// offer travels unauthenticated, so offering 40 or 56-bit as well would let
 /// someone in the path pick a key short enough to brute-force the password.
 const METHOD_128: u32 = 0x02;
+/// From this encryption level up, the server encrypts all it sends too.
+const LEVEL_CLIENT_COMPATIBLE: u32 = 2;
 
 const CS_SECURITY: u16 = 0xC002;
 const SC_SECURITY: u16 = 0x0C02;
@@ -97,6 +99,10 @@ impl<S> Legacy<S> {
 
     /// One whole PDU from the server, as IronRDP should see it.
     fn incoming(&mut self, mut pdu: Vec<u8>) -> io::Result<Vec<u8>> {
+        // A clear PDU from a server that promised to encrypt everything was
+        // put in the stream by someone else: it carries no MAC to check.
+        let all_encrypted = self.server.as_ref().is_some_and(|s| s.level >= LEVEL_CLIENT_COMPATIBLE);
+        let forged = || bad("the server sent an unencrypted PDU after agreeing to encrypt all it sends");
         if is_fast_path(&pdu) {
             if let Some(session) = self.session.as_mut() {
                 if pdu[0] & FP_ENCRYPTED != 0 {
@@ -108,6 +114,9 @@ impl<S> Legacy<S> {
                     let mut body = pdu.split_off(start + 8);
                     session.open(&sig, &mut body, pdu[0] & FP_SALTED != 0)?;
                     return Ok(fast_path(pdu[0] & !(FP_ENCRYPTED | FP_SALTED), &body));
+                }
+                if all_encrypted {
+                    return Err(forged());
                 }
             }
             return Ok(pdu);
@@ -139,6 +148,8 @@ impl<S> Legacy<S> {
             return Err(bad("short security header"));
         }
         let flags = Sec::from_bits_retain(u16::from_le_bytes([data[0], data[1]]));
+        // IronRDP expects a basic header only where TLS would carry one too.
+        let keep = Sec::LICENSE_PKT | Sec::AUTODETECT_REQ | Sec::HEARTBEAT;
         let mut body = data[4..].to_vec();
         if flags.contains(Sec::ENCRYPT) {
             if body.len() < 8 {
@@ -147,9 +158,11 @@ impl<S> Legacy<S> {
             let sig: [u8; 8] = body[..8].try_into().unwrap();
             body.drain(..8);
             session.open(&sig, &mut body, flags.contains(Sec::SECURE_CHECKSUM))?;
+        } else if all_encrypted && !flags.intersects(keep) {
+            // Licensing may come in clear (FreeRDP allows it) and a heartbeat
+            // has only a basic header; neither can draw or touch the clipboard.
+            return Err(forged());
         }
-        // IronRDP expects a basic header only where TLS would carry one too.
-        let keep = Sec::LICENSE_PKT | Sec::AUTODETECT_REQ | Sec::HEARTBEAT;
         let user_data = if flags.intersects(keep) {
             let mut v = (flags - Sec::ENCRYPT - Sec::SECURE_CHECKSUM).bits().to_le_bytes().to_vec();
             v.extend_from_slice(&data[2..4]);
@@ -307,6 +320,7 @@ fn send_data_request(initiator_id: u16, channel_id: u16, user_data: Vec<u8>) -> 
 #[derive(Debug, PartialEq)]
 struct ServerKey {
     method: u32,
+    level: u32,
     random: [u8; 32],
     cert: Vec<u8>,
     modulus: BigUint,
@@ -426,7 +440,7 @@ fn parse_server_security(block: &[u8]) -> io::Result<ServerKey> {
     let method = u32_at(4)?;
     let level = u32_at(8)?;
     if method == 0 && level == 0 {
-        return Ok(ServerKey { method, random: [0; 32], cert: Vec::new(), modulus: BigUint::default(), exponent: BigUint::default(), len: 0 });
+        return Ok(ServerKey { method, level, random: [0; 32], cert: Vec::new(), modulus: BigUint::default(), exponent: BigUint::default(), len: 0 });
     }
     let random_len = u32_at(12)? as usize;
     let cert_len = u32_at(16)? as usize;
@@ -436,7 +450,7 @@ fn parse_server_security(block: &[u8]) -> io::Result<ServerKey> {
     let random: [u8; 32] = block[20..52].try_into().unwrap();
     let cert = block[52..52 + cert_len].to_vec();
     let (modulus, exponent, len) = server_public_key(&cert)?;
-    Ok(ServerKey { method, random, cert, modulus, exponent, len })
+    Ok(ServerKey { method, level, random, cert, modulus, exponent, len })
 }
 
 /// The RSA key in a server certificate (MS-RDPBCGR 2.2.1.4.3.1): a
@@ -740,7 +754,7 @@ mod tests {
         let cert = proprietary_cert(&n.to_le_bytes()[..2], 17);
         let (modulus, exponent, len) = server_public_key(&cert).unwrap();
         assert_eq!((modulus, exponent, len), (BigUint::from(n), BigUint::from(17u32), 2));
-        let server = ServerKey { method: METHOD_128, random: [0; 32], cert, modulus: n.into(), exponent: 17u32.into(), len: 2 };
+        let server = ServerKey { method: METHOD_128, level: 3, random: [0; 32], cert, modulus: n.into(), exponent: 17u32.into(), len: 2 };
         let mut random = [0u8; 32];
         random[0] = 65; // m = 65, so c = 65^17 mod 3233 = 2790
         let pdu = security_exchange(&server, &random);
@@ -875,7 +889,7 @@ mod tests {
         let cert = proprietary_cert(&n.to_le_bytes()[..2], 17);
         let mut legacy = Legacy::with_random(Vec::new(), [6u8; 32]);
         legacy.server =
-            Some(ServerKey { method: METHOD_128, random: [8u8; 32], cert, modulus: n.into(), exponent: 17u32.into(), len: 2 });
+            Some(ServerKey { method: METHOD_128, level: 3, random: [8u8; 32], cert, modulus: n.into(), exponent: 17u32.into(), len: 2 });
         let mut server = server_side(&[6u8; 32], &[8u8; 32]);
 
         // Client Info: IronRDP writes INFO_PKT and its own basic header.
@@ -967,5 +981,35 @@ mod tests {
         .concat();
         assert_eq!(got, want);
         assert!(!legacy.licensing);
+    }
+
+    /// At Client Compatible or High the server encrypts all but licensing, so
+    /// a clear PDU after the key exchange was injected; at Low it is normal.
+    #[test]
+    fn clear_server_pdus_are_refused_when_the_server_encrypts_all() {
+        let n: u32 = 3233;
+        let indication = |flags: u16, body: &[u8]| {
+            let data = [&flags.to_le_bytes()[..], &[0, 0], body].concat();
+            let m = SendDataIndication { initiator_id: 1002, channel_id: 1003, user_data: Cow::Owned(data) };
+            ironrdp::pdu::encode_vec(&X224(McsMessage::SendDataIndication(m))).unwrap()
+        };
+        let legacy = |level: u32| {
+            let mut l = Legacy::with_random(Vec::<u8>::new(), [6u8; 32]);
+            let cert = proprietary_cert(&n.to_le_bytes()[..2], 17);
+            l.server = Some(ServerKey { method: METHOD_128, level, random: [8u8; 32], cert, modulus: n.into(), exponent: 17u32.into(), len: 2 });
+            l.session = Some(Session::new(&[6u8; 32], &[8u8; 32]));
+            l
+        };
+        let mut high = legacy(3);
+        high.incoming(indication(0x0080, b"license")).unwrap();
+        high.incoming(indication(0x4000, b"heartbeat")).unwrap();
+        assert!(high.incoming(indication(0, b"deactivate all")).unwrap_err().to_string().contains("unencrypted"));
+        assert!(high.incoming(fast_path(0, b"bitmap")).is_err());
+        let mut low = legacy(1);
+        assert_eq!(low.incoming(indication(0, b"update")).unwrap(), {
+            let m = SendDataIndication { initiator_id: 1002, channel_id: 1003, user_data: Cow::Owned(b"update".to_vec()) };
+            ironrdp::pdu::encode_vec(&X224(McsMessage::SendDataIndication(m))).unwrap()
+        });
+        low.incoming(fast_path(0, b"bitmap")).unwrap();
     }
 }
