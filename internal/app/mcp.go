@@ -44,6 +44,11 @@ type MCPService struct {
 	offered map[string]bool // those whose notification carries Allow and Deny
 	notice  noticeSender
 	answer  func(id string, allow bool) error
+	// Full access lets clients run any command on any saved SSH host without
+	// a card. Like the in-app agent's bypass it lasts until Hostbay quits,
+	// so it is held here and never saved, synced or backed up.
+	fullAll    bool            // every client
+	fullTokens map[string]bool // clients by token ID
 }
 
 // NewMCPService builds the server over the agent's executor's tray, so
@@ -53,20 +58,22 @@ type MCPService struct {
 func NewMCPService(st *store.Store, conns *ConnService, creds *HostCredentials, ai *AIService) *MCPService {
 	jobs := agentexec.NewHostJobs(ai.exec.Approvals, &mcpHosts{conns: conns, creds: creds})
 	s := &MCPService{
-		seen:    map[string]bool{},
-		offered: map[string]bool{},
-		answer:  ai.exec.Approvals.Answer,
-		st:      st,
-		srv:     &mcp.Server{St: st, Jobs: jobs, Tokens: mcp.NewTokens(st), VPNs: &mcpVPNs{creds: creds}, Home: st.Home()},
-		confirm: container.NativeConfirm,
-		gate:    ai.gate,
-		copy:    func(text string) bool { return application.Get().Clipboard.SetText(text) },
-		pick:    PickDataFolder,
+		seen:       map[string]bool{},
+		offered:    map[string]bool{},
+		fullTokens: map[string]bool{},
+		answer:     ai.exec.Approvals.Answer,
+		st:         st,
+		srv:        &mcp.Server{St: st, Jobs: jobs, Tokens: mcp.NewTokens(st), VPNs: &mcpVPNs{creds: creds}, Home: st.Home()},
+		confirm:    container.NativeConfirm,
+		gate:       ai.gate,
+		copy:       func(text string) bool { return application.Get().Clipboard.SetText(text) },
+		pick:       PickDataFolder,
 		sshDir: func() (string, error) {
 			h, err := os.UserHomeDir()
 			return filepath.Join(h, ".ssh"), err
 		},
 	}
+	s.srv.FullAccess = s.hasFullAccess
 	prev := jobs.Approvals.OnChange
 	jobs.Approvals.OnChange = func(l []agentexec.Pending) {
 		if prev != nil {
@@ -213,6 +220,9 @@ type MCPStatus struct {
 	Folder   string `json:"folder"`
 	// AutoReadOnly says read-only requests run without a card.
 	AutoReadOnly bool `json:"autoReadOnly"`
+	// FullAccess says every client runs any command without a card, until
+	// Hostbay quits.
+	FullAccess bool `json:"fullAccess"`
 }
 
 func (s *MCPService) Status() (MCPStatus, error) {
@@ -224,7 +234,7 @@ func (s *MCPService) Status() (MCPStatus, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return MCPStatus{Enabled: l.MCP.Enabled, Running: s.srv.Port() != 0, Port: p, Endpoint: "http://127.0.0.1:" + strconv.Itoa(p) + mcp.Path,
-		Error: s.lastErr, Folder: l.MCP.Folder, AutoReadOnly: l.MCP.AutoReadOnly}, nil
+		Error: s.lastErr, Folder: l.MCP.Folder, AutoReadOnly: l.MCP.AutoReadOnly, FullAccess: s.fullAll}, nil
 }
 
 // widen asks in a dialog Go opens, then through OS verification (KTD32).
@@ -236,7 +246,7 @@ func (s *MCPService) widen(ctx context.Context, title, message string) error {
 func (s *MCPService) SetEnabled(ctx context.Context, on bool) error {
 	if on {
 		if err := s.widen(ctx, "Turn on Hostbay's MCP server?",
-			"AI clients on this computer that hold one of your MCP tokens can ask to run commands and copy files on your saved SSH hosts. Each request waits for your approval in Hostbay."); err != nil {
+			"AI clients on this computer that hold one of your MCP tokens can ask to run commands and copy files on your saved SSH hosts. Each request waits for your approval in Hostbay, unless you allow it to run without asking."); err != nil {
 			return err
 		}
 	}
@@ -272,6 +282,62 @@ func (s *MCPService) SetAutoReadOnly(ctx context.Context, on bool) error {
 	})
 }
 
+// fullAccessText is what a full-access dialog says it allows; who is the
+// sentence's subject.
+func fullAccessText(who string) string {
+	return who + " will run any command on any of your saved SSH hosts, as that host's SSH user, and list any folder there, without asking. " +
+		"The output goes back to the client, so text the client reads on a host or elsewhere can steer what it runs next. " +
+		"Copying files and connecting VPNs still ask. This lasts until Hostbay quits or you turn it off."
+}
+
+// SetFullAccess gives every MCP client full access, after the dialog and OS
+// verification, or takes it away at once. It lasts until Hostbay quits.
+func (s *MCPService) SetFullAccess(ctx context.Context, on bool) error {
+	if on {
+		if err := s.widen(ctx, "Give every MCP client full access?",
+			fullAccessText("Every MCP client that holds one of your tokens, including any token you create while this is on,")); err != nil {
+			return err
+		}
+	}
+	s.mu.Lock()
+	s.fullAll = on
+	s.mu.Unlock()
+	return nil
+}
+
+// SetTokenFullAccess gives one client full access, after the dialog and OS
+// verification, or takes it away at once. It lasts until Hostbay quits or
+// the token is revoked.
+func (s *MCPService) SetTokenFullAccess(ctx context.Context, tokenID string, on bool) error {
+	if on {
+		tokens, err := s.srv.Tokens.List()
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(tokens, func(t mcp.Token) bool { return t.ID == tokenID })
+		if i < 0 {
+			return errors.New("token not found")
+		}
+		if err := s.widen(ctx, "Give "+tokens[i].Name+" full access?", fullAccessText("The MCP client "+tokens[i].Name)); err != nil {
+			return err
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if on {
+		s.fullTokens[tokenID] = true
+	} else {
+		delete(s.fullTokens, tokenID)
+	}
+	return nil
+}
+
+func (s *MCPService) hasFullAccess(tokenID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fullAll || s.fullTokens[tokenID]
+}
+
 // SetPort changes the port, restarting a running server on it.
 func (s *MCPService) SetPort(p int) error {
 	if p < 1024 || p > 65535 {
@@ -299,6 +365,9 @@ type MCPToken struct {
 	Name     string `json:"name"`
 	Created  int64  `json:"created"`
 	LastUsed int64  `json:"lastUsed,omitempty"`
+	// FullAccess says this client was given full access on its own, until
+	// Hostbay quits; MCPStatus.FullAccess covers every client.
+	FullAccess bool `json:"fullAccess,omitempty"`
 }
 
 func (s *MCPService) ListTokens() ([]MCPToken, error) {
@@ -307,8 +376,10 @@ func (s *MCPService) ListTokens() ([]MCPToken, error) {
 		return nil, err
 	}
 	out := make([]MCPToken, len(all))
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for i, t := range all {
-		out[i] = MCPToken{ID: t.ID, Name: t.Name, Created: t.Created, LastUsed: t.LastUsed}
+		out[i] = MCPToken{ID: t.ID, Name: t.Name, Created: t.Created, LastUsed: t.LastUsed, FullAccess: s.fullTokens[t.ID]}
 	}
 	return out, nil
 }
@@ -332,8 +403,13 @@ func (s *MCPService) CreateToken(ctx context.Context, name string) (MCPNewToken,
 	if name == "" {
 		return MCPNewToken{}, errors.New("name the client this token is for")
 	}
-	if err := s.widen(ctx, "Create an MCP token for "+name+"?",
-		"The client that holds it can ask to run commands and copy files on your saved SSH hosts, each request approved in Hostbay. Hostbay copies the token to the clipboard once; paste it into the client's HOSTBAY_MCP_TOKEN."); err != nil {
+	text := "The client that holds it can ask to run commands and copy files on your saved SSH hosts, each request approved in Hostbay unless you allow it to run without asking. Hostbay copies the token to the clipboard once; paste it into the client's HOSTBAY_MCP_TOKEN."
+	s.mu.Lock()
+	if s.fullAll {
+		text += " Full access for every client is on, so this client will run any command on any saved SSH host without asking until Hostbay quits or you turn it off."
+	}
+	s.mu.Unlock()
+	if err := s.widen(ctx, "Create an MCP token for "+name+"?", text); err != nil {
 		return MCPNewToken{}, err
 	}
 	tok, secret, err := s.srv.Tokens.Create(name)
@@ -361,7 +437,7 @@ func (s *MCPService) CreateToken(ctx context.Context, name string) (MCPNewToken,
 	return MCPNewToken{Token: MCPToken{ID: tok.ID, Name: tok.Name, Created: tok.Created}, Copied: s.copy(secret), Config: cfg, ClaudeCode: cc}, nil
 }
 
-// RevokeToken deletes a token and its allowlist and VPN entries: new calls get
+// RevokeToken deletes a token, its full access and its allowlist and VPN entries: new calls get
 // 401, its waiting requests are denied, and its running jobs finish with
 // their output dropped (KTD36).
 func (s *MCPService) RevokeToken(id string) error {
@@ -369,6 +445,9 @@ func (s *MCPService) RevokeToken(id string) error {
 		return err
 	}
 	s.srv.Jobs.Revoke("mcp:" + id)
+	s.mu.Lock()
+	delete(s.fullTokens, id)
+	s.mu.Unlock()
 	return s.st.EditLocal(func(l *store.Local) error {
 		delete(l.MCP.Allowlist, id)
 		l.MCP.VPNAllow = slices.DeleteFunc(l.MCP.VPNAllow, func(e store.VPNAllowEntry) bool { return e.Token == id })
@@ -417,7 +496,8 @@ func (s *MCPService) ListAllowlist() ([]MCPAllowEntry, error) {
 
 // AddAllowEntry lets one token run exactly command on one saved SSH host
 // without a card, after the dialog and verification. MCP entries are
-// exact; there are no prefix entries, modes or bypass (KTD36).
+// exact; there are no prefix entries or modes. Full access is the one
+// wildcard, and it lasts until Hostbay quits.
 func (s *MCPService) AddAllowEntry(ctx context.Context, tokenID, hostID, command string) error {
 	e, err := agentexec.ParseEntry(command, false)
 	if err != nil {

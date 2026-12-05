@@ -12,6 +12,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"hostbay/internal/agentexec"
 	"hostbay/internal/mcp/mcptest"
 	"hostbay/internal/store"
 )
@@ -471,5 +472,29 @@ func TestConnectVPNExternalThatCanBeDriven(t *testing.T) {
 	}
 	if c, _ := r.vpns.calls(); !slices.Equal(c, []string{"ext"}) {
 		t.Fatalf("connects %v", c)
+	}
+}
+
+// Full access reaches commands only: the hook is asked about the calling
+// token, and a VPN connect still waits for its card.
+func TestFullAccessLeavesVPNConnectAsking(t *testing.T) {
+	r := newRig(t)
+	addVPNs(t, r)
+	var asked []string
+	r.srv.FullAccess = func(token string) bool { asked = append(asked, token); return true }
+	cs := r.session(t, mcptest.V20260728)
+
+	if _, text := call(t, cs, agentexec.ToolRun, map[string]any{"hostId": "h1", "command": "echo any"}); !strings.Contains(text, `"exitCode":0`) {
+		t.Fatalf("run with full access = %s", text)
+	}
+	if !slices.Equal(asked, []string{r.tokID}) {
+		t.Fatalf("hook asked about %q, want the calling token", asked)
+	}
+	done := background(t, cs, ToolConnectVPN, map[string]any{"profileId": "solo"})
+	if p := r.approveNext(t, false); p.Tool != ToolConnectVPN {
+		t.Fatalf("card = %+v", p)
+	}
+	if text := <-done; !strings.HasPrefix(text, "error: ApprovalDenied") {
+		t.Fatalf("connect with full access = %s", text)
 	}
 }

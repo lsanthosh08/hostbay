@@ -158,6 +158,9 @@ func (s *Server) start(ctx context.Context, req *sdk.CallToolRequest, r agentexe
 	if l, err := s.St.Local(); err == nil {
 		r.AutoRead = l.MCP.AutoReadOnly
 	}
+	if s.FullAccess != nil {
+		r.Full = s.FullAccess(r.Principal[len(principalScope):])
+	}
 	v, err := s.Jobs.Start(clientGone(ctx), r)
 	if err != nil {
 		return nil, v, clientErr(err)

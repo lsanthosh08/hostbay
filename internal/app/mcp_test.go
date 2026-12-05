@@ -349,6 +349,102 @@ func TestMCPRevoke(t *testing.T) {
 	}
 }
 
+// Full access, for every client or for one, runs any command with no card
+// once the dialog said yes; it reaches no other token, a revoke ends it,
+// turning it off asks nothing, and nothing of it is saved, so it ends when
+// Hostbay quits.
+func TestMCPFullAccess(t *testing.T) {
+	e := newMCPEnv(t)
+	if err := e.s.SetEnabled(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	a, err := e.s.CreateToken(t.Context(), "claude-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca := e.client(t, e.copied)
+	if _, err := e.s.CreateToken(t.Context(), "codex"); err != nil {
+		t.Fatal(err)
+	}
+	cb := e.client(t, e.copied)
+	asks := func(cs *sdk.ClientSession, cmd string) {
+		t.Helper()
+		done := make(chan string, 1)
+		go func() {
+			_, text := mcpCall(t, cs, agentexec.ToolRun, map[string]any{"hostId": e.host, "command": cmd})
+			done <- text
+		}()
+		e.answer(t, false)
+		if text := <-done; !strings.Contains(text, `"denied"`) {
+			t.Fatalf("%s = %s", cmd, text)
+		}
+	}
+	runs := func(cs *sdk.ClientSession, cmd string) {
+		t.Helper()
+		if _, text := mcpCall(t, cs, agentexec.ToolRun, map[string]any{"hostId": e.host, "command": cmd}); !strings.Contains(text, `"exitCode":0`) {
+			t.Fatalf("%s = %s", cmd, text)
+		}
+	}
+
+	e.confirm = false
+	if err := e.s.SetTokenFullAccess(t.Context(), a.Token.ID, true); err == nil {
+		t.Fatal("one client got full access without the dialog")
+	}
+	if err := e.s.SetFullAccess(t.Context(), true); err == nil {
+		t.Fatal("every client got full access without the dialog")
+	}
+	if st, _ := e.s.Status(); st.FullAccess {
+		t.Fatal("status says on after a refusal")
+	}
+	asks(ca, "touch /tmp/full-a")
+
+	e.confirm = true
+	if err := e.s.SetTokenFullAccess(t.Context(), a.Token.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if ts, _ := e.s.ListTokens(); !ts[0].FullAccess && !ts[1].FullAccess || ts[0].FullAccess && ts[1].FullAccess {
+		t.Fatalf("tokens = %+v", ts)
+	}
+	runs(ca, "touch /tmp/full-a")
+	asks(cb, "touch /tmp/full-b")
+
+	if err := e.s.SetFullAccess(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := e.s.Status(); !st.FullAccess {
+		t.Fatal("status says off")
+	}
+	runs(cb, "touch /tmp/full-b")
+	e.dialogs = 0
+	if _, err := e.s.CreateToken(t.Context(), "later"); err != nil || e.dialogs != 1 {
+		t.Fatalf("token while on: %v, %d dialogs", err, e.dialogs)
+	}
+
+	e.confirm = false
+	if err := e.s.SetFullAccess(t.Context(), false); err != nil {
+		t.Fatalf("turning off asked: %v", err)
+	}
+	asks(cb, "touch /tmp/full-b2")
+	runs(ca, "touch /tmp/full-a2")
+	if err := e.s.RevokeToken(a.Token.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.s.mu.Lock()
+	left := len(e.s.fullTokens)
+	e.s.mu.Unlock()
+	if left != 0 {
+		t.Fatal("a revoked token kept full access")
+	}
+
+	l, err := e.s.st.Local()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(l); strings.Contains(strings.ToLower(string(b)), "full") {
+		t.Fatalf("full access was saved: %s", b)
+	}
+}
+
 // The MCP folder cannot be the data folder, ~/.ssh or a parent of either.
 func TestMCPPickFolderRefuses(t *testing.T) {
 	e := newMCPEnv(t)

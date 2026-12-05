@@ -114,6 +114,10 @@ type Server struct {
 	Tokens *Tokens
 	VPNs   VPNs
 	Home   string // the default folder, where the endpoint file goes
+	// FullAccess reports whether the token with this ID may run any
+	// command and list any folder without a card. Asked on every request,
+	// so turning it off applies to the next one; nil means never.
+	FullAccess func(tokenID string) bool
 
 	mu     sync.Mutex
 	srv    *http.Server
