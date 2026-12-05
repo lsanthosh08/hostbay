@@ -262,6 +262,8 @@ func (s *MCPService) SetEnabled(ctx context.Context, on bool) error {
 	s.srv.Stop()
 	if on {
 		s.start(m)
+	} else {
+		s.endFullAccess() // off is a kill switch: turning the server on again must not bring full access back unannounced
 	}
 	return nil
 }
@@ -291,18 +293,29 @@ func fullAccessText(who string) string {
 }
 
 // SetFullAccess gives every MCP client full access, after the dialog and OS
-// verification, or takes it away at once. It lasts until Hostbay quits.
+// verification. It lasts until Hostbay quits. Turning it off ends every
+// client's full access at once, those given it one by one included, so the
+// one switch the warning points to really turns it off.
 func (s *MCPService) SetFullAccess(ctx context.Context, on bool) error {
-	if on {
-		if err := s.widen(ctx, "Give every MCP client full access?",
-			fullAccessText("Every MCP client that holds one of your tokens, including any token you create while this is on,")); err != nil {
-			return err
-		}
+	if !on {
+		s.endFullAccess()
+		return nil
+	}
+	if err := s.widen(ctx, "Give every MCP client full access?",
+		fullAccessText("Every MCP client that holds one of your tokens, including any token you create while this is on,")); err != nil {
+		return err
 	}
 	s.mu.Lock()
-	s.fullAll = on
+	s.fullAll = true
 	s.mu.Unlock()
 	return nil
+}
+
+func (s *MCPService) endFullAccess() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fullAll = false
+	clear(s.fullTokens)
 }
 
 // SetTokenFullAccess gives one client full access, after the dialog and OS

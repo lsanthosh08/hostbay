@@ -16,6 +16,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"hostbay/internal/agentexec"
+	"hostbay/internal/apperr"
 	"hostbay/internal/backup"
 	"hostbay/internal/mcp/mcptest"
 	"hostbay/internal/secrets"
@@ -35,6 +36,7 @@ type mcpEnv struct {
 	hosts   *HostService
 	host    string // the saved SSH host with its password saved
 	confirm bool
+	gateErr error // what OS verification answers
 	copied  string
 	dialogs int
 }
@@ -64,7 +66,7 @@ func newMCPEnv(t *testing.T) *mcpEnv {
 	ai.emit = func(string, any) {}
 	e.s = NewMCPService(creds.st, e.conns, creds, ai)
 	e.s.confirm = func(context.Context, string, string) bool { e.dialogs++; return e.confirm }
-	e.s.gate = func(context.Context, string) error { return nil }
+	e.s.gate = func(context.Context, string) error { return e.gateErr }
 	e.s.copy = func(s string) bool { e.copied = s; return true }
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	free := ln.Addr().(*net.TCPAddr).Port
@@ -362,7 +364,8 @@ func TestMCPFullAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca := e.client(t, e.copied)
+	secretA := e.copied
+	ca := e.client(t, secretA)
 	if _, err := e.s.CreateToken(t.Context(), "codex"); err != nil {
 		t.Fatal(err)
 	}
@@ -393,12 +396,22 @@ func TestMCPFullAccess(t *testing.T) {
 	if err := e.s.SetFullAccess(t.Context(), true); err == nil {
 		t.Fatal("every client got full access without the dialog")
 	}
+	e.confirm, e.gateErr = true, apperr.New(apperr.VerifyFailed, "cancelled")
+	if err := e.s.SetFullAccess(t.Context(), true); err == nil {
+		t.Fatal("every client got full access without OS verification")
+	}
+	if err := e.s.SetTokenFullAccess(t.Context(), a.Token.ID, true); err == nil {
+		t.Fatal("one client got full access without OS verification")
+	}
+	e.gateErr = nil
 	if st, _ := e.s.Status(); st.FullAccess {
 		t.Fatal("status says on after a refusal")
 	}
 	asks(ca, "touch /tmp/full-a")
+	if err := e.s.SetTokenFullAccess(t.Context(), "no-such-token", true); err == nil {
+		t.Fatal("full access for a token that does not exist")
+	}
 
-	e.confirm = true
 	if err := e.s.SetTokenFullAccess(t.Context(), a.Token.ID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -420,12 +433,36 @@ func TestMCPFullAccess(t *testing.T) {
 		t.Fatalf("token while on: %v, %d dialogs", err, e.dialogs)
 	}
 
+	// Unticking every client ends the grants given one by one too.
 	e.confirm = false
 	if err := e.s.SetFullAccess(t.Context(), false); err != nil {
 		t.Fatalf("turning off asked: %v", err)
 	}
 	asks(cb, "touch /tmp/full-b2")
-	runs(ca, "touch /tmp/full-a2")
+	asks(ca, "touch /tmp/full-a2")
+
+	// Turning the server off ends full access; turning it on again does not bring it back.
+	e.confirm = true
+	if err := e.s.SetTokenFullAccess(t.Context(), a.Token.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.SetFullAccess(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.SetEnabled(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.SetEnabled(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := e.s.Status(); st.FullAccess {
+		t.Fatal("full access came back with the server")
+	}
+	asks(e.client(t, secretA), "touch /tmp/full-a3")
+
+	if err := e.s.SetTokenFullAccess(t.Context(), a.Token.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.s.RevokeToken(a.Token.ID); err != nil {
 		t.Fatal(err)
 	}

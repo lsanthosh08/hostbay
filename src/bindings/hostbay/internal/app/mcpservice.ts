@@ -113,7 +113,9 @@ export function SetEnabled(on: boolean): $CancellablePromise<void> {
 
 /**
  * SetFullAccess gives every MCP client full access, after the dialog and OS
- * verification, or takes it away at once. It lasts until Hostbay quits.
+ * verification. It lasts until Hostbay quits. Turning it off ends every
+ * client's full access at once, those given it one by one included, so the
+ * one switch the warning points to really turns it off.
  */
 export function SetFullAccess(on: boolean): $CancellablePromise<void> {
     return $Call.ByID(3652428765, on);

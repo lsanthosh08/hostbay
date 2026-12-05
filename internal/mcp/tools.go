@@ -47,7 +47,7 @@ type connections struct {
 
 type hostCommand struct {
 	HostID  string `json:"hostId" jsonschema:"the saved host's id, from list_connections"`
-	Command string `json:"command" jsonschema:"one line of shell to run on the host; the user approves it as written, unless it is a plain read-only command (one program or a pipe of them, no redirects, chaining or substitution, no key, token or secret file names) the user allowed to run at once"`
+	Command string `json:"command" jsonschema:"one line of shell to run on the host; the user approves it as written, unless it is a plain read-only command (one program or a pipe of them, no redirects, chaining or substitution, no key, token or secret file names) the user allowed to run at once, or the user gave this client full access, which runs any command at once"`
 }
 
 type jobRef struct {
