@@ -76,11 +76,25 @@ type HostRequest struct {
 	// listing, or a run_command that ReadOnly accepts. The user turns it on
 	// in Settings > MCP; it is off until then.
 	AutoRead bool
+	// Full lets any run_command or folder listing run without a card: the
+	// user turned on full access for this client, until Hostbay quits.
+	// Transfers still ask, since they read and write this computer's files.
+	Full bool
 	// Open reads the local file of an upload; Create makes the local file of
 	// a download, and discard removes it if the download fails. Neither is
 	// called before the request is approved.
 	Open   func() (io.ReadCloser, error)
 	Create func() (w io.WriteCloser, discard func(), err error)
+}
+
+// auto reports whether r runs without a card: full access covers any
+// command and listing, an exact entry its own command, AutoRead read-only
+// requests.
+func (r HostRequest) auto() bool {
+	if r.Full && (r.Tool == ToolRun || r.Tool == ToolList) {
+		return true
+	}
+	return r.Tool == ToolRun && Match(r.Command, r.Allow) || r.readOnly()
 }
 
 // readOnly reports whether AutoRead lets r run without a card. A folder
@@ -110,8 +124,9 @@ func (r HostRequest) bytes() string {
 }
 
 // HostJobs gates and runs MCP requests on saved hosts. It shares the
-// app-wide tray with the agent's Executor; it has no modes and no bypass,
-// and only the token's exact entries for the host run without a card.
+// app-wide tray with the agent's Executor; it has no modes. Without a card
+// run only the token's exact entries for the host, read-only requests when
+// AutoRead is on, and commands and listings of a client with full access.
 type HostJobs struct {
 	Approvals *Approvals
 	Wait      time.Duration // how long Start waits, for approval and then the job
@@ -181,7 +196,7 @@ func (h *HostJobs) Start(ctx context.Context, r HostRequest) (HostJobView, error
 	if err != nil {
 		return HostJobView{}, &Refusal{err.Error()}
 	}
-	auto := r.Tool == ToolRun && Match(r.Command, r.Allow) || r.readOnly()
+	auto := r.auto()
 	j := &HostJob{ID: newID(), Principal: r.Principal, Host: r.Host, state: JobAwaiting, done: make(chan struct{})}
 	if auto {
 		j.state = JobRunning

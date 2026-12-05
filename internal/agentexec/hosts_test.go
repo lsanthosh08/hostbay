@@ -383,6 +383,48 @@ func TestHostJobAutoReadOnly(t *testing.T) {
 	}
 }
 
+// Full access runs any command and listing with no card, but file
+// transfers still ask, and the byte check and the saved-SSH-host rule
+// still refuse before anything else.
+func TestHostJobFullAccess(t *testing.T) {
+	h, f, _ := newHostRig(t)
+	r := run("tokA", "h1", "rm -rf /tmp/x; reboot")
+	r.Full = true
+	if v, _ := h.Start(context.Background(), r); v.State != JobDone {
+		t.Fatalf("any command with full access = %+v", v)
+	}
+	l := HostRequest{Principal: "tokA", Host: "h1", Tool: ToolList, Remote: "/home/u/.ssh", Full: true}
+	if v, _ := h.Start(context.Background(), l); v.State != JobDone {
+		t.Fatalf("listing with full access = %+v", v)
+	}
+	for name, r := range map[string]HostRequest{
+		"upload":   {Principal: "tokA", Host: "h1", Tool: ToolUpload, Remote: "/tmp/a", Local: "a", Full: true},
+		"download": {Principal: "tokA", Host: "h1", Tool: ToolDownload, Remote: "/tmp/a", Local: "a", Full: true},
+		"off":      {Principal: "tokA", Host: "h1", Tool: ToolRun, Command: "touch /tmp/x"},
+	} {
+		res := startAsync(h, context.Background(), r)
+		p := pendingFor(t, h.Approvals)
+		if p.Bytes != r.bytes() {
+			t.Fatalf("%s: card = %q", name, p.Bytes)
+		}
+		h.Approvals.Answer(p.ID, false)
+		<-res
+	}
+	for name, r := range map[string]HostRequest{
+		"newline": {Principal: "tokA", Host: "h1", Tool: ToolRun, Command: "ls\nreboot", Full: true},
+		"empty":   {Principal: "tokA", Host: "h1", Tool: ToolRun, Command: " ", Full: true},
+		"not ssh": {Principal: "tokA", Host: "x1", Tool: ToolRun, Command: "ls", Full: true},
+	} {
+		var ref *Refusal
+		if _, err := h.Start(context.Background(), r); !errors.As(err, &ref) {
+			t.Fatalf("%s: err = %v, want a refusal", name, err)
+		}
+	}
+	if got := f.runs(); len(got) != 1 || got[0] != "h1: rm -rf /tmp/x; reboot" {
+		t.Fatalf("ran %q", got)
+	}
+}
+
 // Revoking a token denies its waiting request; its running job finishes,
 // and its output is dropped.
 func TestHostJobRevoke(t *testing.T) {
