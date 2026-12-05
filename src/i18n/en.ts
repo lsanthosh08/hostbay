@@ -1765,7 +1765,7 @@ export const en = {
     "Folder listings and commands such as ls, cat, df, ps and docker ps run at once. Everything else still waits for your approval unless full access is on, in the window and in a notification with Allow and Deny. Their output goes to the client, so anything the SSH user can read may reach it, except files whose names look like keys or secrets, which are a best-effort check.",
   "mcp.fullAccess": "Full access for every client",
   "mcp.fullAccessHint":
-    "Every client with a token runs any command on any saved SSH host, as that host's SSH user, and lists any folder, without asking. Their output goes to the client, so text it reads can steer what it runs next. Copying files and connecting VPNs still ask. It lasts until Hostbay quits.",
+    "Every client with a token runs any command on any saved SSH host, as that host's SSH user, and lists any folder, without asking. Their output goes to the client, so text it reads can steer what it runs next. Copying files and connecting VPNs still ask. It lasts until Hostbay quits or the MCP server is turned off.",
   "mcp.fullAccessOn": "Full access is on: MCP clients run commands on your saved SSH hosts without asking until Hostbay quits. Untick it to turn it off for every client, including those given it on their own.",
   "mcp.token.fullAccess": "Full access",
   "mcp.token.fullAccessOn": "Runs any command on your saved SSH hosts without asking until Hostbay quits.",

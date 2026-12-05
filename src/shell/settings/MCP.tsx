@@ -32,7 +32,14 @@ export function MCP() {
   }, []);
   return (
     <>
-      <Server status={status} onChange={reloadStatus} />
+      {/* Turning the server or every client's full access off also ends each token's own grant. */}
+      <Server
+        status={status}
+        onChange={() => {
+          reloadStatus();
+          reloadTokens();
+        }}
+      />
       <Tokens tokens={tokens} all={!!status?.fullAccess} onChange={reloadTokens} />
       <Allowlist tokens={tokens} />
       <VpnAllowlist tokens={tokens} />
