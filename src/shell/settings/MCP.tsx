@@ -15,7 +15,8 @@ import { Group, Row } from "./Group";
 
 const date = (ms?: number) => (ms ? new Date(ms).toLocaleString() : t("mcp.token.never"));
 
-/** Settings > MCP (R63, KTD35): the server switch and port, the tokens,
+/** Settings > MCP (R63, KTD35): the server switch and port, full access
+ *  until Hostbay quits, the tokens,
  *  each token's exact allowlist entries, the VPN profiles each token
  *  connects without asking, and the MCP folder. All of it is
  *  this computer's own and never syncs. A token is never shown here: Go
@@ -32,7 +33,7 @@ export function MCP() {
   return (
     <>
       <Server status={status} onChange={reloadStatus} />
-      <Tokens tokens={tokens} onChange={reloadTokens} />
+      <Tokens tokens={tokens} all={!!status?.fullAccess} onChange={reloadTokens} />
       <Allowlist tokens={tokens} />
       <VpnAllowlist tokens={tokens} />
       <Folder status={status} onChange={reloadStatus} />
@@ -66,6 +67,15 @@ function Server({ status, onChange }: { status: MCPStatus | null; onChange: () =
     onChange();
   };
 
+  const toggleFull = async (on: boolean) => {
+    try {
+      await api.mcpSetFullAccess(on);
+    } catch (e) {
+      failed(e);
+    }
+    onChange();
+  };
+
   return (
     <Group title={t("mcp.server")} description={t("mcp.serverHint")}>
       <label className="flex items-center gap-2 text-sm">
@@ -79,6 +89,7 @@ function Server({ status, onChange }: { status: MCPStatus | null; onChange: () =
           <span className="block text-xs text-muted">{t("mcp.autoReadOnlyHint")}</span>
         </span>
       </label>
+      <FullAccess on={!!status?.fullAccess} disabled={!status} onToggle={toggleFull} />
       <form
         className="flex items-end gap-2"
         onSubmit={async (e) => {
@@ -105,7 +116,29 @@ function Server({ status, onChange }: { status: MCPStatus | null; onChange: () =
   );
 }
 
-function Tokens({ tokens, onChange }: { tokens: MCPToken[]; onChange: () => void }) {
+/** Full access for every client (KTD33's bypass, for MCP): Go asks in its
+ *  own dialog to turn it on, and it lasts until Hostbay quits. While on, a
+ *  warning says so beside the switch that turns it off. */
+export function FullAccess({ on, disabled, onToggle }: { on: boolean; disabled?: boolean; onToggle: (on: boolean) => void }) {
+  return (
+    <>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" disabled={disabled} checked={on} onChange={(e) => onToggle(e.target.checked)} />
+        <span>
+          {t("mcp.fullAccess")}
+          <span className="block text-xs text-muted">{t("mcp.fullAccessHint")}</span>
+        </span>
+      </label>
+      {on && (
+        <p role="status" className="text-sm text-warning">
+          {t("mcp.fullAccessOn")}
+        </p>
+      )}
+    </>
+  );
+}
+
+function Tokens({ tokens, all, onChange }: { tokens: MCPToken[]; all: boolean; onChange: () => void }) {
   const run = useAsyncToast();
   const { push } = useToast();
   const failed = useWiden();
@@ -117,6 +150,14 @@ function Tokens({ tokens, onChange }: { tokens: MCPToken[]; onChange: () => void
     try {
       setCreated(await api.mcpCreateToken(name));
       setName("");
+    } catch (e) {
+      failed(e);
+    }
+    onChange();
+  };
+  const toggleFull = async (tok: MCPToken, on: boolean) => {
+    try {
+      await api.mcpSetTokenFullAccess(tok.id, on);
     } catch (e) {
       failed(e);
     }
@@ -185,15 +226,23 @@ function Tokens({ tokens, onChange }: { tokens: MCPToken[]; onChange: () => void
             <Row
               key={tok.id}
               actions={
-                <Button size="sm" variant="ghost" onClick={() => revoke(tok)}>
-                  {t("mcp.token.revoke")}
-                </Button>
+                <>
+                  {/* Every client's full access covers this one too; its own switch turns that off. */}
+                  <label className="flex items-center gap-1 text-xs">
+                    <input type="checkbox" disabled={all} checked={all || !!tok.fullAccess} onChange={(e) => toggleFull(tok, e.target.checked)} />
+                    {t("mcp.token.fullAccess")}
+                  </label>
+                  <Button size="sm" variant="ghost" onClick={() => revoke(tok)}>
+                    {t("mcp.token.revoke")}
+                  </Button>
+                </>
               }
             >
               <span className="font-medium">{tok.name}</span>
               <span className="block text-xs text-muted">
                 {t("mcp.token.dates", { created: date(tok.created), used: date(tok.lastUsed) })}
               </span>
+              {(all || tok.fullAccess) && <span className="block text-xs text-warning">{t("mcp.token.fullAccessOn")}</span>}
             </Row>
           ))}
         </ul>

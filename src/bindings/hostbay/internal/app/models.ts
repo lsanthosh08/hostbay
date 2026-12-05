@@ -576,6 +576,12 @@ export interface MCPStatus {
      * AutoReadOnly says read-only requests run without a card.
      */
     "autoReadOnly": boolean;
+
+    /**
+     * FullAccess says every client runs any command without a card, until
+     * Hostbay quits.
+     */
+    "fullAccess": boolean;
 }
 
 /**
@@ -586,6 +592,12 @@ export interface MCPToken {
     "name": string;
     "created": number;
     "lastUsed"?: number;
+
+    /**
+     * FullAccess says this client was given full access on its own, until
+     * Hostbay quits; MCPStatus.FullAccess covers every client.
+     */
+    "fullAccess"?: boolean;
 }
 
 /**

@@ -146,7 +146,9 @@ describe("api bridge", () => {
       "RevokeToken",
       "SetAutoReadOnly",
       "SetEnabled",
+      "SetFullAccess",
       "SetPort",
+      "SetTokenFullAccess",
       "Status",
     ]);
   });

@@ -21,16 +21,18 @@ import * as $models from "./models.js";
 /**
  * AddAllowEntry lets one token run exactly command on one saved SSH host
  * without a card, after the dialog and verification. MCP entries are
- * exact; there are no prefix entries, modes or bypass (KTD36).
+ * exact; there are no prefix entries or modes. Full access is the one
+ * wildcard, and it lasts until Hostbay quits.
  */
 export function AddAllowEntry(tokenID: string, hostID: string, command: string): $CancellablePromise<void> {
     return $Call.ByID(1118958626, tokenID, hostID, command);
 }
 
 /**
- * AddVPNAllow lets one token connect and disconnect one app-scoped VPN profile without a card, after the dialog and verification.
- * The entry holds while the profile keeps its type, gateway and tier; a
- * system-wide profile is refused, since it always asks (KTD6).
+ * AddVPNAllow lets one token connect and disconnect one VPN profile without a card, after the dialog and verification.
+ * The entry holds while the profile keeps its type, gateway and tier. A
+ * system-wide profile may be added too; the dialog says it changes the
+ * whole computer's network.
  */
 export function AddVPNAllow(tokenID: string, vpnID: string): $CancellablePromise<void> {
     return $Call.ByID(3352414528, tokenID, vpnID);
@@ -85,7 +87,7 @@ export function RemoveVPNAllow(tokenID: string, vpnID: string): $CancellableProm
 }
 
 /**
- * RevokeToken deletes a token and its allowlist and VPN entries: new calls get
+ * RevokeToken deletes a token, its full access and its allowlist and VPN entries: new calls get
  * 401, its waiting requests are denied, and its running jobs finish with
  * their output dropped (KTD36).
  */
@@ -110,10 +112,27 @@ export function SetEnabled(on: boolean): $CancellablePromise<void> {
 }
 
 /**
+ * SetFullAccess gives every MCP client full access, after the dialog and OS
+ * verification, or takes it away at once. It lasts until Hostbay quits.
+ */
+export function SetFullAccess(on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3652428765, on);
+}
+
+/**
  * SetPort changes the port, restarting a running server on it.
  */
 export function SetPort(p: number): $CancellablePromise<void> {
     return $Call.ByID(3114836785, p);
+}
+
+/**
+ * SetTokenFullAccess gives one client full access, after the dialog and OS
+ * verification, or takes it away at once. It lasts until Hostbay quits or
+ * the token is revoked.
+ */
+export function SetTokenFullAccess(tokenID: string, on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2404006968, tokenID, on);
 }
 
 export function Status(): $CancellablePromise<$models.MCPStatus> {
