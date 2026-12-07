@@ -14,6 +14,7 @@ import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Select } from "../../ui/Select";
 import { useToast } from "../../ui/toast";
 import { useHostManager } from "../../components/HostManager";
+import { ProfilesDialog } from "./ProfilesDialog";
 import { databaseDraft, instanceActions, instanceDraft, matches, missingClusterEndpoints, rescope, signInNeeded } from "./aws";
 
 const CLI_INSTALL = "https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html";
@@ -51,6 +52,7 @@ export function AwsTab() {
   const [databases, setDatabases] = useState<AwsDatabase[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState("");
+  const [managing, setManaging] = useState(false);
   // Bumped per load; an answer that is no longer the latest is dropped, so
   // a slow list for the profile or region just left never replaces this one.
   const seq = useRef(0);
@@ -59,17 +61,23 @@ export function AwsTab() {
   useEffect(() => {
     api.awsTools().then(setTools, () => {});
     api.awsKnownRegions().then((rs) => setRegions({ regions: rs, checked: true }), () => {});
+    loadProfiles("");
+  }, []);
+
+  // Keeps the chosen profile when it is still there, else picks the first.
+  const loadProfiles = (keep: string) =>
     api.awsProfiles().then(
       (ps) => {
         setProfiles(ps);
-        if (ps[0]) pick(ps[0]);
+        const p = ps.find((x) => x.name === keep) ?? ps[0];
+        if (!p) scopeTo({ type: "profile", profile: "", region: "" });
+        else if (p.name !== keep) pick(p);
       },
       (e) => {
         setProfiles([]);
         setError(api.errorInfo(e));
       }
     );
-  }, []);
 
   // Disconnected (a new profile or region, or Disconnect): drop the old
   // rows, account and error, and any answer still on its way, so no action
@@ -150,12 +158,30 @@ export function AwsTab() {
     }
   };
 
+  const dialog = managing && (
+    <ProfilesDialog
+      profiles={profiles ?? []}
+      onChanged={() => loadProfiles(profile)}
+      onSignedOut={() => scopeTo({ type: "disconnect" })}
+      onClose={() => setManaging(false)}
+    />
+  );
+
   if (profiles && profiles.length === 0) {
     return (
       <div className="flex flex-col flex-1 h-full min-h-0 overflow-auto">
-        <EmptyState icon={AwsIcon} title={t("aws.noProfiles")}>
+        <EmptyState
+          icon={AwsIcon}
+          title={t("aws.noProfiles")}
+          actions={
+            <Button variant="primary" onClick={() => setManaging(true)}>
+              {t("aws.newProfile")}
+            </Button>
+          }
+        >
           {error ? error.message : t("aws.noProfilesBody")}
         </EmptyState>
+        {dialog}
       </div>
     );
   }
@@ -187,6 +213,9 @@ export function AwsTab() {
             </option>
           ))}
         </Select>
+        <Button size="sm" variant="ghost" onClick={() => setManaging(true)}>
+          {t("aws.profiles")}
+        </Button>
         <SegmentedControl
           label={t("aws.resources")}
           value={view}
@@ -348,6 +377,7 @@ export function AwsTab() {
           </table>
         )}
       </div>
+      {dialog}
     </div>
   );
 }

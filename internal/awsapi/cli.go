@@ -64,3 +64,7 @@ func ShellArgs(profile, region, instanceID string) []string {
 
 // LoginArgs are the aws arguments for an SSO sign-in of a profile.
 func LoginArgs(profile string) []string { return []string{"sso", "login", "--profile", profile} }
+
+// LogoutArgs are the aws arguments that end every AWS SSO sign-in on this
+// computer: aws sso logout removes all cached SSO tokens, not one profile's.
+func LogoutArgs() []string { return []string{"sso", "logout"} }

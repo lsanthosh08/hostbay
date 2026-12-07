@@ -124,6 +124,15 @@ func credentials(ctx context.Context, profile, region string) (aws.CredentialsPr
 	return cfg.Credentials, nil
 }
 
+// ForgetCredentials drops every kept credentials setup, for when the
+// sign-in behind them ended (aws sso logout) without either AWS file
+// changing.
+func ForgetCredentials() {
+	credsMu.Lock()
+	clear(credsCache)
+	credsMu.Unlock()
+}
+
 // filesStamp names the AWS config and credentials files with their sizes
 // and change times, so a cached setup is dropped when either changes.
 func filesStamp() string {

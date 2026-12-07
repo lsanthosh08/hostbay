@@ -5,5 +5,6 @@ export type {
     Database,
     Identity,
     Instance,
-    Profile
+    Profile,
+    ProfileForm
 } from "./models.js";

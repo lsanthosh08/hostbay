@@ -1,10 +1,13 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials/processcreds"
@@ -140,6 +143,44 @@ func signInArgs(p awsapi.Profile) ([]string, error) {
 		return nil, fmt.Errorf("profile %s does not use AWS SSO", p.Name)
 	}
 	return awsapi.LoginArgs(p.SSORoot), nil
+}
+
+// AwsProfileGet gives a profile's settings for the editor; never its
+// secret access key.
+func (*AwsService) AwsProfileGet(name string) (awsapi.ProfileForm, error) {
+	f, err := awsapi.ReadProfile(name)
+	f.SecretAccessKey = ""
+	return f, err
+}
+
+// AwsProfileSave creates or changes a profile in the AWS config and
+// credentials files; the tab has the user's form, and asks before writing.
+func (*AwsService) AwsProfileSave(f awsapi.ProfileForm, create bool) error {
+	return awsapi.SaveProfile(f, create)
+}
+
+// AwsProfileDelete removes a profile from both AWS files; the tab has
+// already confirmed it with the user.
+func (*AwsService) AwsProfileDelete(name string) error { return awsapi.DeleteProfile(name) }
+
+// AwsSignOut runs aws sso logout, which ends every SSO sign-in on this
+// computer, then drops the credentials Hostbay kept, so nothing still
+// signs requests with them.
+func (*AwsService) AwsSignOut(ctx context.Context) error {
+	defer awsapi.ForgetCredentials()
+	cli, err := awsapi.FindCLI()
+	if err != nil {
+		return errors.New("The AWS CLI was not found on this computer. Install AWS CLI version 2, then try again.")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, cli, awsapi.LogoutArgs()...)
+	cmd.Env = awsapi.CLIEnv(cli)
+	awsapi.HideWindow(cmd)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("aws sso logout failed: %s", cmp.Or(strings.TrimSpace(string(out)), err.Error()))
+	}
+	return nil
 }
 
 // runCLI runs the aws program with args, never through a shell.

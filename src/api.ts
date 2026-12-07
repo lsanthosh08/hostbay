@@ -909,7 +909,23 @@ export const kubernetesExec = (clusterId: string, namespace: string, pod: string
 // ---- AWS (profiles from this computer's AWS config; no backend session) ----
 // Every call names a profile and region; Go checks both and keeps the
 // credentials. ssoRoot is the profile holding a profile's SSO settings.
-export type AwsProfile = { name: string; region?: string; ssoRoot?: string; mfa?: boolean };
+// kind: "sso", "keys" or "other" (assume-role, credential process): what the profile editor can change.
+export type AwsProfile = { name: string; kind: string; region?: string; ssoRoot?: string; mfa?: boolean };
+// The profile editor's form. secretAccessKey only goes to Go; Go never sends
+// one back, and hasSecret says whether one is stored.
+export type AwsProfileForm = {
+  name: string;
+  kind: string;
+  region: string;
+  ssoStartUrl: string;
+  ssoRegion: string;
+  ssoAccountId: string;
+  ssoRoleName: string;
+  ssoSession?: string;
+  accessKeyId: string;
+  secretAccessKey?: string;
+  hasSecret: boolean;
+};
 export type AwsIdentity = { account: string; arn: string };
 export type AwsRegionList = { regions: string[]; checked: boolean };
 export type AwsTools = { cli: boolean; plugin: boolean };
@@ -958,6 +974,11 @@ export const awsInstanceAction = (profile: string, region: string, id: string, a
 export const awsShell = (ownerId: string, profile: string, region: string, id: string, cols: number, rows: number) =>
   AwsService.AwsShell(ownerId, profile, region, id, cols, rows);
 export const awsSignIn = (ownerId: string, profile: string, cols: number, rows: number) => AwsService.AwsSignIn(ownerId, profile, cols, rows);
+export const awsProfileGet = (name: string) => AwsService.AwsProfileGet(name) as Promise<AwsProfileForm>;
+export const awsProfileSave = (f: AwsProfileForm, create: boolean) => AwsService.AwsProfileSave(f, create);
+export const awsProfileDelete = (name: string) => AwsService.AwsProfileDelete(name);
+/** Runs aws sso logout: every SSO session on this computer ends. */
+export const awsSignOut = () => AwsService.AwsSignOut();
 
 // ---- X11 (R47, KTD20) ----
 // localXServer says where this computer's X server answers for forwarded

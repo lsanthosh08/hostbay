@@ -55,7 +55,41 @@ export interface Instance {
  */
 export interface Profile {
     "name": string;
+
+    /**
+     * "sso", "keys" or "other": see profileKind
+     */
+    "kind": string;
     "region"?: string;
     "ssoRoot"?: string;
     "mfa"?: boolean;
+}
+
+/**
+ * ProfileForm is a profile as the profile editor shows and saves it. The
+ * secret access key only goes in: ReadProfile never fills it, HasSecret
+ * says whether one is stored, and a blank one on save keeps that one.
+ */
+export interface ProfileForm {
+    "name": string;
+
+    /**
+     * "sso", "keys", or "other" (only the region can change)
+     */
+    "kind": string;
+    "region": string;
+    "ssoStartUrl": string;
+    "ssoRegion": string;
+    "ssoAccountId": string;
+    "ssoRoleName": string;
+
+    /**
+     * SSOSession is the shared sso-session section the profile uses, if any.
+     * Its start URL and SSO region are shown but not written, since other
+     * profiles use the same section.
+     */
+    "ssoSession"?: string;
+    "accessKeyId": string;
+    "secretAccessKey"?: string;
+    "hasSecret": boolean;
 }

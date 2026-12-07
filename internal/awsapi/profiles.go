@@ -25,6 +25,7 @@ import (
 // when it or that chain needs an MFA code, which Hostbay does not ask for.
 type Profile struct {
 	Name    string `json:"name"`
+	Kind    string `json:"kind"` // "sso", "keys" or "other": see profileKind
 	Region  string `json:"region,omitempty"`
 	SSORoot string `json:"ssoRoot,omitempty"`
 	MFA     bool   `json:"mfa,omitempty"`
@@ -36,47 +37,13 @@ type Profile struct {
 // reads (AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE when set), the
 // default profile first and the rest by name. A missing file is no error.
 func Profiles() ([]Profile, error) {
-	sections := map[string]map[string]string{}
-	add := func(path string, configFile bool) error {
-		secs, err := readINI(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		for name, keys := range secs {
-			if configFile {
-				// The config file names profiles "profile x", except "default";
-				// other sections (sso-session, services) are not profiles.
-				n, ok := strings.CutPrefix(name, "profile ")
-				if !ok && name != "default" {
-					continue
-				}
-				name = strings.TrimSpace(n)
-			}
-			if sections[name] == nil {
-				sections[name] = map[string]string{}
-			}
-			for k, v := range keys {
-				if _, seen := sections[name][k]; !seen || configFile {
-					sections[name][k] = v
-				}
-			}
-		}
-		return nil
-	}
-	credentialsFile, configFile := configFiles()
-	if err := add(credentialsFile, false); err != nil {
+	sections, _, err := profileSections()
+	if err != nil {
 		return nil, err
 	}
-	if err := add(configFile, true); err != nil {
-		return nil, err
-	}
-
 	var out []Profile
 	for name, keys := range sections {
-		p := Profile{Name: name, Region: keys["region"]}
+		p := Profile{Name: name, Kind: profileKind(keys), Region: keys["region"]}
 		// Follow source_profile to the SSO settings; a loop just stops.
 		seen := map[string]bool{}
 		for cur := name; cur != "" && !seen[cur]; cur = sections[cur]["source_profile"] {
@@ -108,6 +75,72 @@ func Profiles() ([]Profile, error) {
 		return strings.Compare(a.Name, b.Name)
 	})
 	return out, nil
+}
+
+// profileSections reads both AWS files into each profile's keys (the
+// config file's win over the credentials file's) and the config file's raw
+// sections, sso-session ones included.
+func profileSections() (map[string]map[string]string, map[string]map[string]string, error) {
+	sections := map[string]map[string]string{}
+	var config map[string]map[string]string
+	add := func(path string, configFile bool) error {
+		secs, err := readINI(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if configFile {
+			config = secs
+		}
+		for name, keys := range secs {
+			if configFile {
+				// The config file names profiles "profile x", except "default";
+				// other sections (sso-session, services) are not profiles.
+				n, ok := strings.CutPrefix(name, "profile ")
+				if !ok && name != "default" {
+					continue
+				}
+				name = strings.TrimSpace(n)
+			}
+			if sections[name] == nil {
+				sections[name] = map[string]string{}
+			}
+			for k, v := range keys {
+				if _, seen := sections[name][k]; !seen || configFile {
+					sections[name][k] = v
+				}
+			}
+		}
+		return nil
+	}
+	credentialsFile, configFile := configFiles()
+	if err := add(credentialsFile, false); err != nil {
+		return nil, nil, err
+	}
+	if err := add(configFile, true); err != nil {
+		return nil, nil, err
+	}
+	return sections, config, nil
+}
+
+// profileKind is what Hostbay can edit in a profile, from its own keys:
+// "sso" for SSO settings, "keys" for an access key, and "other" for
+// anything that assumes a role, runs a process or mixes the two.
+func profileKind(k map[string]string) string {
+	if k["role_arn"] != "" || k["source_profile"] != "" || k["credential_process"] != "" {
+		return "other"
+	}
+	sso := k["sso_start_url"] != "" || k["sso_session"] != ""
+	keys := k["aws_access_key_id"] != ""
+	switch {
+	case sso && !keys:
+		return "sso"
+	case keys && !sso:
+		return "keys"
+	}
+	return "other"
 }
 
 // SignInNeeded reports whether p's SSO sign-in is missing or expired, by

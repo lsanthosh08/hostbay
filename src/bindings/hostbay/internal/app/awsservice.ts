@@ -50,6 +50,30 @@ export function AwsKnownRegions(): $CancellablePromise<string[] | null> {
     return $Call.ByID(1141159676);
 }
 
+/**
+ * AwsProfileDelete removes a profile from both AWS files; the tab has
+ * already confirmed it with the user.
+ */
+export function AwsProfileDelete(name: string): $CancellablePromise<void> {
+    return $Call.ByID(1395618722, name);
+}
+
+/**
+ * AwsProfileGet gives a profile's settings for the editor; never its
+ * secret access key.
+ */
+export function AwsProfileGet(name: string): $CancellablePromise<awsapi$0.ProfileForm> {
+    return $Call.ByID(3683642671, name);
+}
+
+/**
+ * AwsProfileSave creates or changes a profile in the AWS config and
+ * credentials files; the tab has the user's form, and asks before writing.
+ */
+export function AwsProfileSave(f: awsapi$0.ProfileForm, create: boolean): $CancellablePromise<void> {
+    return $Call.ByID(950457872, f, create);
+}
+
 export function AwsProfiles(): $CancellablePromise<awsapi$0.Profile[] | null> {
     return $Call.ByID(3950609370);
 }
@@ -72,6 +96,15 @@ export function AwsShell(owner: string, profile: string, region: string, id: str
  */
 export function AwsSignIn(owner: string, profile: string, cols: number, rows: number): $CancellablePromise<string> {
     return $Call.ByID(1728442138, owner, profile, cols, rows);
+}
+
+/**
+ * AwsSignOut runs aws sso logout, which ends every SSO sign-in on this
+ * computer, then drops the credentials Hostbay kept, so nothing still
+ * signs requests with them.
+ */
+export function AwsSignOut(): $CancellablePromise<void> {
+    return $Call.ByID(399600179);
 }
 
 export function AwsTools(): $CancellablePromise<$models.AwsTools> {
