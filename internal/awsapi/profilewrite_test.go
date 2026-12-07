@@ -55,6 +55,25 @@ func TestINIRemoveSectionTakesEveryCopyOnly(t *testing.T) {
 	}
 }
 
+// A header with a comment after it still starts a section, so editing or
+// removing the section before it stops there.
+func TestINIHeaderWithComment(t *testing.T) {
+	in := "[profile a]\nregion = us-east-1\n[profile b] # note\nregion = eu-west-1\n"
+	f := parseINIFile([]byte(in))
+	f.removeSections(configSection("a"))
+	if got := string(f.bytes()); got != "[profile b] # note\nregion = eu-west-1\n" {
+		t.Fatalf("got %q", got)
+	}
+	f.set(configSection("b"), "output", "json")
+	if got := string(f.bytes()); got != "[profile b] # note\nregion = eu-west-1\noutput = json\n" {
+		t.Fatalf("got %q", got)
+	}
+	isolate(t, in, "")
+	if ps, err := Profiles(); err != nil || len(ps) != 2 || ps[1].Name != "b" || ps[1].Region != "eu-west-1" {
+		t.Fatalf("profiles %+v %v", ps, err)
+	}
+}
+
 func TestINIKeepsCRLFAndMissingFinalNewline(t *testing.T) {
 	f := parseINIFile([]byte("[x]\r\na = 1"))
 	f.set(credentialsSection("x"), "b", "2")

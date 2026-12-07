@@ -75,12 +75,19 @@ func (f *iniFile) bytes() []byte {
 	return []byte(out)
 }
 
+// headerOf gives the name in a section header. A comment may follow the
+// header, as the AWS CLI allows ("[profile x] # note"); missing it would
+// let an edit run on into the next section.
 func headerOf(line string) (string, bool) {
 	t := strings.TrimSpace(line)
-	if len(t) < 2 || t[0] != '[' || t[len(t)-1] != ']' {
+	end := strings.IndexByte(t, ']')
+	if !strings.HasPrefix(t, "[") || end < 0 {
 		return "", false
 	}
-	return strings.TrimSpace(t[1 : len(t)-1]), true
+	if rest := strings.TrimSpace(t[end+1:]); rest != "" && rest[0] != '#' && rest[0] != ';' {
+		return "", false
+	}
+	return strings.TrimSpace(t[1:end]), true
 }
 
 // spans gives each copy of s as [header line, next header line).

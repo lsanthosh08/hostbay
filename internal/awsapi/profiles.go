@@ -190,10 +190,10 @@ func readINI(path string) (map[string]map[string]string, error) {
 	for sc.Scan() {
 		raw := sc.Text()
 		line := strings.TrimSpace(raw)
+		name, header := headerOf(line)
 		switch {
 		case line == "" || line[0] == '#' || line[0] == ';':
-		case line[0] == '[' && strings.HasSuffix(line, "]"):
-			name := strings.TrimSpace(line[1 : len(line)-1])
+		case header:
 			if out[name] == nil {
 				out[name] = map[string]string{}
 			}
