@@ -26,11 +26,12 @@ const blank: AwsProfileForm = {
 /**
  * Lists the AWS profiles and adds, edits and deletes them in the AWS config
  * and credentials files, through Go. The secret access key is typed here
- * and sent once; Go never sends one back. onChanged reloads the tab's list.
+ * and sent once; Go never sends one back. onChanged tells the tab which profile changed.
  */
 export function ProfilesDialog({ profiles, onChanged, onSignedOut, onClose }: {
   profiles: AwsProfile[];
-  onChanged: () => void;
+  /** A profile was saved or deleted; name says which. */
+  onChanged: (name: string) => void;
   onSignedOut: () => void;
   onClose: () => void;
 }) {
@@ -65,7 +66,7 @@ export function ProfilesDialog({ profiles, onChanged, onSignedOut, onClose }: {
       await api.awsProfileSave(form, create);
       setForm(null);
       push("success", t("aws.profileSaved", { name: form.name }));
-      onChanged();
+      onChanged(form.name);
     } catch (e) {
       setError(api.errorInfo(e).message);
     } finally {
@@ -81,7 +82,7 @@ export function ProfilesDialog({ profiles, onChanged, onSignedOut, onClose }: {
     try {
       await api.awsProfileDelete(p.name);
       push("success", t("aws.profileDeleted", { name: p.name }));
-      onChanged();
+      onChanged(p.name);
     } catch (e) {
       push("error", api.errorInfo(e).message);
     }

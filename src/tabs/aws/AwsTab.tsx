@@ -167,7 +167,12 @@ export function AwsTab({ visible = true }: { visible?: boolean }) {
   const dialog = managing && (
     <ProfilesDialog
       profiles={profiles ?? []}
-      onChanged={() => loadProfiles(profile)}
+      onChanged={(name) => {
+        // The connected profile may now reach another account: connect
+        // again so the account every confirm names is read afresh.
+        if (name === profile) scopeTo({ type: "disconnect" });
+        loadProfiles(profile);
+      }}
       onSignedOut={() => scopeTo({ type: "disconnect" })}
       onClose={() => setManaging(false)}
     />
