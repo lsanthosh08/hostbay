@@ -141,6 +141,33 @@ func TestSaveProfileSSOAndKeys(t *testing.T) {
 	}
 }
 
+// A key pair kept in the config file (which AWS allows) moves whole to the
+// credentials file on any save, so the SDK never sees half a pair; a new
+// key ID needs its own secret.
+func TestSaveProfileKeepsKeyPairTogether(t *testing.T) {
+	isolate(t, "[profile k]\nregion = us-east-1\naws_access_key_id = AKIAEXAMPLEKEY000001\naws_secret_access_key = sample/secret+key\naws_session_token = sample-token\n", "")
+	cfg, cred := os.Getenv("AWS_CONFIG_FILE"), os.Getenv("AWS_SHARED_CREDENTIALS_FILE")
+	f, err := ReadProfile("k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.AccessKeyID = "AKIAEXAMPLEKEY000002"
+	if err := SaveProfile(f, false); err == nil {
+		t.Fatal("saved a new key ID with the old secret")
+	}
+	f.AccessKeyID, f.Region = "AKIAEXAMPLEKEY000001", "us-west-2"
+	if err := SaveProfile(f, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, cfg); strings.Contains(got, "aws_") || !strings.Contains(got, "region = us-west-2") {
+		t.Fatalf("config:\n%s", got)
+	}
+	want := "[k]\naws_access_key_id = AKIAEXAMPLEKEY000001\naws_secret_access_key = sample/secret+key\naws_session_token = sample-token\n"
+	if got := readFile(t, cred); got != want {
+		t.Fatalf("credentials:\n%q\nwant:\n%q", got, want)
+	}
+}
+
 func TestSaveProfileRefusesInjection(t *testing.T) {
 	isolate(t, "", "")
 	for _, f := range []ProfileForm{

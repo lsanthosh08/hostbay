@@ -2,6 +2,7 @@ package awsapi
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
@@ -135,18 +136,20 @@ func SaveProfile(f ProfileForm, create bool) error {
 		for _, k := range ssoKeys {
 			cfg.del(inCfg, k)
 		}
-		// The key ID, and a new secret, move to the credentials file; a
-		// session token belongs to the old pair, so it goes.
-		cfg.del(inCfg, "aws_access_key_id")
-		cred.set(inCred, "aws_access_key_id", f.AccessKeyID)
-		if f.SecretAccessKey != "" {
-			cfg.del(inCfg, "aws_secret_access_key")
-			cred.set(inCred, "aws_secret_access_key", f.SecretAccessKey)
-		}
+		// The whole key set moves to the credentials file, the kept secret
+		// included: the SDK refuses a profile whose key ID and secret sit
+		// in different files. A session token belongs to the old pair, so
+		// a new pair drops it.
+		token := old["aws_session_token"]
 		if f.SecretAccessKey != "" || f.AccessKeyID != old["aws_access_key_id"] {
-			cfg.del(inCfg, "aws_session_token")
-			cred.del(inCred, "aws_session_token")
+			token = ""
 		}
+		for _, k := range keyKeys {
+			cfg.del(inCfg, k)
+		}
+		cred.set(inCred, "aws_access_key_id", f.AccessKeyID)
+		cred.set(inCred, "aws_secret_access_key", cmp.Or(f.SecretAccessKey, old["aws_secret_access_key"]))
+		setOrDel(cred, inCred, "aws_session_token", token)
 	case "other":
 		setOrDel(cfg, inCfg, "region", f.Region)
 	}
@@ -188,7 +191,8 @@ func checkForm(f ProfileForm, old map[string]string, create bool) error {
 		if strings.ContainsAny(f.SecretAccessKey, " \t") {
 			return errors.New("a secret access key has no spaces")
 		}
-		if f.SecretAccessKey == "" && (create || old["aws_secret_access_key"] == "") {
+		// A secret belongs to one key ID, so a new key ID needs its own.
+		if f.SecretAccessKey == "" && (create || old["aws_secret_access_key"] == "" || f.AccessKeyID != old["aws_access_key_id"]) {
 			return errors.New("enter the secret access key")
 		}
 	}
