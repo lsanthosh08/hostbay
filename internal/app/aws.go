@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials/processcreds"
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"hostbay/internal/apperr"
 	"hostbay/internal/awsapi"
@@ -90,6 +91,110 @@ func (s *AwsService) AwsDatabases(ctx context.Context, profile, region string) (
 	}
 	dbs, err := c.Databases(ctx)
 	return dbs, awsErr(p, err)
+}
+
+// AwsSecrets lists the region's Secrets Manager secrets, without values.
+func (s *AwsService) AwsSecrets(ctx context.Context, profile, region string) ([]awsapi.Secret, error) {
+	c, p, err := awsClient(ctx, profile, region)
+	if err != nil {
+		return nil, err
+	}
+	ss, err := c.Secrets(ctx)
+	return ss, awsErr(p, err)
+}
+
+// AwsSecretValue reads one secret's value for the page, which asks for it
+// only when the user clicks Reveal and keeps it only while it is shown.
+// Hostbay neither logs nor stores it.
+func (s *AwsService) AwsSecretValue(ctx context.Context, profile, region, id string) (awsapi.SecretValue, error) {
+	c, p, err := secretClient(ctx, profile, region, id)
+	if err != nil {
+		return awsapi.SecretValue{}, err
+	}
+	v, err := c.SecretValue(ctx, id)
+	return v, awsErr(p, err)
+}
+
+// secretClearAfter is how long a copied secret stays on the clipboard.
+const secretClearAfter = 60 * time.Second
+
+// awsClipboard is the system clipboard; tests replace it.
+var awsClipboard = struct {
+	set func(string) bool
+	get func() (string, bool)
+}{
+	set: func(text string) bool { return application.Get().Clipboard.SetText(text) },
+	get: func() (string, bool) { return application.Get().Clipboard.Text() },
+}
+
+// AwsSecretCopy puts a secret's value on the clipboard without sending it
+// to the page, and clears the clipboard a minute later if it still holds
+// that value.
+func (s *AwsService) AwsSecretCopy(ctx context.Context, profile, region, id string) error {
+	c, p, err := secretClient(ctx, profile, region, id)
+	if err != nil {
+		return err
+	}
+	v, err := c.SecretValue(ctx, id)
+	if err != nil {
+		return awsErr(p, err)
+	}
+	if v.Binary {
+		return errors.New("This secret holds binary data, which Hostbay does not show or copy.")
+	}
+	if !copyThenClear(v.Text, secretClearAfter) {
+		return errors.New("The clipboard could not be written.")
+	}
+	return nil
+}
+
+// copyThenClear puts text on the clipboard and empties the clipboard after
+// a while, unless something else was copied since.
+func copyThenClear(text string, after time.Duration) bool {
+	if !awsClipboard.set(text) {
+		return false
+	}
+	time.AfterFunc(after, func() {
+		if cur, ok := awsClipboard.get(); ok && cur == text {
+			awsClipboard.set("")
+		}
+	})
+	return true
+}
+
+// AwsSecretCreate creates a secret; the tab has already confirmed it.
+func (s *AwsService) AwsSecretCreate(ctx context.Context, profile, region, name, description, value string) error {
+	c, p, err := secretClient(ctx, profile, region, name)
+	if err != nil {
+		return err
+	}
+	return awsErr(p, c.CreateSecret(ctx, name, description, value))
+}
+
+// AwsSecretPut gives a secret a new value; the tab has already confirmed it.
+func (s *AwsService) AwsSecretPut(ctx context.Context, profile, region, id, value string) error {
+	c, p, err := secretClient(ctx, profile, region, id)
+	if err != nil {
+		return err
+	}
+	return awsErr(p, c.PutSecretValue(ctx, id, value))
+}
+
+// AwsSecretDelete schedules a secret's deletion after days (7 to 30); the
+// tab has already confirmed it.
+func (s *AwsService) AwsSecretDelete(ctx context.Context, profile, region, id string, days int) error {
+	c, p, err := secretClient(ctx, profile, region, id)
+	if err != nil {
+		return err
+	}
+	return awsErr(p, c.DeleteSecret(ctx, id, days))
+}
+
+func secretClient(ctx context.Context, profile, region, id string) (*awsapi.Client, awsapi.Profile, error) {
+	if !awsapi.ValidSecretID(id) {
+		return nil, awsapi.Profile{}, errors.New("not a secret name or ARN")
+	}
+	return awsClient(ctx, profile, region)
 }
 
 // AwsInstanceAction starts, stops or reboots an instance; the tab has

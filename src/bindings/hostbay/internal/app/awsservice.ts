@@ -83,6 +83,53 @@ export function AwsRegions(profile: string, region: string): $CancellablePromise
 }
 
 /**
+ * AwsSecretCopy puts a secret's value on the clipboard without sending it
+ * to the page, and clears the clipboard a minute later if it still holds
+ * that value.
+ */
+export function AwsSecretCopy(profile: string, region: string, id: string): $CancellablePromise<void> {
+    return $Call.ByID(1258549753, profile, region, id);
+}
+
+/**
+ * AwsSecretCreate creates a secret; the tab has already confirmed it.
+ */
+export function AwsSecretCreate(profile: string, region: string, name: string, description: string, value: string): $CancellablePromise<void> {
+    return $Call.ByID(3342326784, profile, region, name, description, value);
+}
+
+/**
+ * AwsSecretDelete schedules a secret's deletion after days (7 to 30); the
+ * tab has already confirmed it.
+ */
+export function AwsSecretDelete(profile: string, region: string, id: string, days: number): $CancellablePromise<void> {
+    return $Call.ByID(3414299263, profile, region, id, days);
+}
+
+/**
+ * AwsSecretPut gives a secret a new value; the tab has already confirmed it.
+ */
+export function AwsSecretPut(profile: string, region: string, id: string, value: string): $CancellablePromise<void> {
+    return $Call.ByID(1664470301, profile, region, id, value);
+}
+
+/**
+ * AwsSecretValue reads one secret's value for the page, which asks for it
+ * only when the user clicks Reveal and keeps it only while it is shown.
+ * Hostbay neither logs nor stores it.
+ */
+export function AwsSecretValue(profile: string, region: string, id: string): $CancellablePromise<awsapi$0.SecretValue> {
+    return $Call.ByID(1590441581, profile, region, id);
+}
+
+/**
+ * AwsSecrets lists the region's Secrets Manager secrets, without values.
+ */
+export function AwsSecrets(profile: string, region: string): $CancellablePromise<awsapi$0.Secret[] | null> {
+    return $Call.ByID(921667237, profile, region);
+}
+
+/**
  * AwsShell opens an SSM shell on an instance through the aws program, in a
  * terminal owned by owner, and returns its ID.
  */

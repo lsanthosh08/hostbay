@@ -93,3 +93,24 @@ export interface ProfileForm {
     "secretAccessKey"?: string;
     "hasSecret": boolean;
 }
+
+/**
+ * Secret is a Secrets Manager secret as the AWS tab lists it, without its
+ * value. LastChanged is in Unix milliseconds, 0 when AWS gave none.
+ */
+export interface Secret {
+    "name": string;
+    "arn": string;
+    "description": string;
+    "lastChanged": number;
+    "rotation": boolean;
+}
+
+/**
+ * SecretValue is a secret's current value. A binary secret's bytes are not
+ * returned: Binary is set instead.
+ */
+export interface SecretValue {
+    "text": string;
+    "binary": boolean;
+}

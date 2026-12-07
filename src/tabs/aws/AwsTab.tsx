@@ -1,7 +1,7 @@
 import { Browser } from "@wailsio/runtime";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import * as api from "../../api";
-import type { AppError, AwsDatabase, AwsIdentity, AwsInstance, AwsInstanceAction, AwsProfile, AwsTools } from "../../api";
+import type { AppError, AwsDatabase, AwsIdentity, AwsInstance, AwsInstanceAction, AwsProfile, AwsSecret, AwsTools } from "../../api";
 import { t } from "../../i18n";
 import { useSessions } from "../../state/sessions";
 import { Button } from "../../ui/Button";
@@ -15,6 +15,7 @@ import { Select } from "../../ui/Select";
 import { useToast } from "../../ui/toast";
 import { useHostManager } from "../../components/HostManager";
 import { ProfilesDialog } from "./ProfilesDialog";
+import { SecretsView } from "./SecretsView";
 import { databaseDraft, instanceActions, instanceDraft, matches, missingClusterEndpoints, rescope, signInNeeded } from "./aws";
 
 const CLI_INSTALL = "https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html";
@@ -34,7 +35,7 @@ const td = "px-3 py-2 border-t border-line align-top";
  * and region. Nothing calls AWS until the user clicks Connect; choosing
  * another profile or region disconnects.
  */
-export function AwsTab() {
+export function AwsTab({ visible = true }: { visible?: boolean }) {
   const { openAwsTerm } = useSessions();
   const { newHostFrom } = useHostManager();
   const { confirm } = usePrompt();
@@ -46,10 +47,11 @@ export function AwsTab() {
   const [regions, setRegions] = useState<api.AwsRegionList>({ regions: [], checked: true });
   const [identity, setIdentity] = useState<AwsIdentity | null>(null);
   const [error, setError] = useState<AppError | null>(null);
-  const [view, setView] = useState<"ec2" | "rds">("ec2");
+  const [view, setView] = useState<"ec2" | "rds" | "secrets">("ec2");
   const [filter, setFilter] = useState("");
   const [instances, setInstances] = useState<AwsInstance[]>([]);
   const [databases, setDatabases] = useState<AwsDatabase[]>([]);
+  const [secrets, setSecrets] = useState<AwsSecret[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState("");
   const [managing, setManaging] = useState(false);
@@ -90,6 +92,7 @@ export function AwsTab() {
     setIdentity(null);
     setInstances([]);
     setDatabases([]);
+    setSecrets([]);
   }, [profile, region, connected]);
   const pick = (p: AwsProfile) => scopeTo({ type: "profile", profile: p.name, region: p.region || "us-east-1" });
 
@@ -102,20 +105,23 @@ export function AwsTab() {
       const id = await api.awsAccount(profile, region);
       if (mine !== seq.current) return;
       setIdentity(id);
-      const [rs, is, dbs] = await Promise.all([
+      const [rs, is, dbs, ss] = await Promise.all([
         api.awsRegions(profile, region),
         view === "ec2" ? api.awsInstances(profile, region) : Promise.resolve(null),
         view === "rds" ? api.awsDatabases(profile, region) : Promise.resolve(null),
+        view === "secrets" ? api.awsSecrets(profile, region) : Promise.resolve(null),
       ]);
       if (mine !== seq.current) return;
       setRegions(rs);
       if (is) setInstances(is);
       if (dbs) setDatabases(dbs);
+      if (ss) setSecrets(ss);
     } catch (e) {
       if (mine !== seq.current) return;
       setError(api.errorInfo(e));
       setInstances([]);
       setDatabases([]);
+      setSecrets([]);
     } finally {
       if (mine === seq.current) setLoading(false);
     }
@@ -188,6 +194,9 @@ export function AwsTab() {
 
   const shownInstances = instances.filter((i) => matches(i, filter));
   const shownDatabases = databases.filter((d) => matches(d, filter));
+  const shownSecrets = secrets.filter((x) => matches(x, filter));
+  const all = { ec2: instances.length, rds: databases.length, secrets: secrets.length };
+  const shown = { ec2: shownInstances.length, rds: shownDatabases.length, secrets: shownSecrets.length };
 
   return (
     <div className="flex flex-col flex-1 h-full min-h-0">
@@ -223,6 +232,7 @@ export function AwsTab() {
           options={[
             { value: "ec2", label: t("aws.ec2") },
             { value: "rds", label: t("aws.rds") },
+            { value: "secrets", label: t("aws.secrets") },
           ]}
         />
         <Input placeholder={t("aws.filter")} aria-label={t("aws.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} className="w-40" />
@@ -281,7 +291,8 @@ export function AwsTab() {
         {!connected && profiles && <EmptyState icon={AwsIcon}>{t("aws.notConnected")}</EmptyState>}
         {connected && !error && !loading && view === "ec2" && instances.length === 0 && <EmptyState>{t("aws.noInstances", { region })}</EmptyState>}
         {connected && !error && !loading && view === "rds" && databases.length === 0 && <EmptyState>{t("aws.noDatabases", { region })}</EmptyState>}
-        {filter.trim() && (view === "ec2" ? instances.length > 0 && !shownInstances.length : databases.length > 0 && !shownDatabases.length) && (
+        {connected && !error && !loading && view === "secrets" && secrets.length === 0 && <EmptyState>{t("aws.noSecrets", { region })}</EmptyState>}
+        {filter.trim() && all[view] > 0 && shown[view] === 0 && (
           <p className="text-sm text-muted p-4">{t("aws.noMatch")}</p>
         )}
         {view === "ec2" && shownInstances.length > 0 && (
@@ -375,6 +386,16 @@ export function AwsTab() {
               })}
             </tbody>
           </table>
+        )}
+        {connected && view === "secrets" && identity && (
+          <SecretsView
+            secrets={shownSecrets}
+            profile={profile}
+            region={region}
+            account={identity.account}
+            visible={visible}
+            onChanged={() => latestLoad.current()}
+          />
         )}
       </div>
       {dialog}

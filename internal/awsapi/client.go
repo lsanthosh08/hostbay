@@ -1,9 +1,12 @@
 package awsapi
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -165,41 +168,22 @@ func (c *Client) Identity(ctx context.Context) (Identity, error) {
 
 // query makes one signed Query API call and decodes the XML reply into out.
 func (c *Client) query(ctx context.Context, service, version, action string, params url.Values, out any) error {
-	creds, err := c.creds.Retrieve(ctx)
-	if err != nil {
-		return &CredentialsError{err}
-	}
 	form := url.Values{"Action": {action}, "Version": {version}}
 	for k, v := range params {
 		form[k] = v
 	}
-	body := form.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint(service, c.region), strings.NewReader(body))
+	status, data, err := c.send(ctx, service, []byte(form.Encode()), map[string]string{"Content-Type": "application/x-www-form-urlencoded; charset=utf-8"})
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=utf-8")
-	sum := sha256.Sum256([]byte(body))
-	if err := v4.NewSigner().SignHTTP(ctx, creds, req, hex.EncodeToString(sum[:]), service, c.region, time.Now()); err != nil {
-		return err
-	}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode != http.StatusOK {
+	if status != http.StatusOK {
 		// EC2 nests its errors under Errors; RDS and STS do not.
 		var e struct {
 			EC2 struct{ Code, Message string } `xml:"Errors>Error"`
 			Std struct{ Code, Message string } `xml:"Error"`
 		}
 		xml.Unmarshal(data, &e)
-		ae := &APIError{Code: e.EC2.Code, Message: e.EC2.Message, Status: resp.StatusCode}
+		ae := &APIError{Code: e.EC2.Code, Message: e.EC2.Message, Status: status}
 		if ae.Code == "" {
 			ae.Code, ae.Message = e.Std.Code, e.Std.Message
 		}
@@ -209,4 +193,60 @@ func (c *Client) query(ctx context.Context, service, version, action string, par
 		return fmt.Errorf("AWS sent a reply Hostbay could not read: %w", err)
 	}
 	return nil
+}
+
+// jsonCall makes one signed JSON 1.1 call (Secrets Manager's protocol) to
+// target, such as "secretsmanager.ListSecrets", and decodes the reply into
+// out. An error never includes the request, which may carry a secret.
+func (c *Client) jsonCall(ctx context.Context, service, target string, in, out any) error {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	status, data, err := c.send(ctx, service, body, map[string]string{"Content-Type": "application/x-amz-json-1.1", "X-Amz-Target": target})
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		// __type may be namespaced ("com.amazonaws.secretsmanager#Code");
+		// json matches "message" and "Message" alike.
+		var e struct {
+			Type    string `json:"__type"`
+			Message string `json:"message"`
+		}
+		json.Unmarshal(data, &e)
+		_, code, _ := strings.Cut(e.Type, "#")
+		return &APIError{Code: cmp.Or(code, e.Type), Message: e.Message, Status: status}
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("AWS sent a reply Hostbay could not read: %w", err)
+	}
+	return nil
+}
+
+// send signs body as a POST to the service's endpoint with headers, and
+// returns the reply's status and body.
+func (c *Client) send(ctx context.Context, service string, body []byte, headers map[string]string) (int, []byte, error) {
+	creds, err := c.creds.Retrieve(ctx)
+	if err != nil {
+		return 0, nil, &CredentialsError{err}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint(service, c.region), bytes.NewReader(body))
+	if err != nil {
+		return 0, nil, err
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	sum := sha256.Sum256(body)
+	if err := v4.NewSigner().SignHTTP(ctx, creds, req, hex.EncodeToString(sum[:]), service, c.region, time.Now()); err != nil {
+		return 0, nil, err
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	return resp.StatusCode, data, err
 }

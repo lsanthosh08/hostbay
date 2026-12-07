@@ -6,5 +6,7 @@ export type {
     Identity,
     Instance,
     Profile,
-    ProfileForm
+    ProfileForm,
+    Secret,
+    SecretValue
 } from "./models.js";

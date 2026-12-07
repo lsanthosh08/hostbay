@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"hostbay/internal/apperr"
 	"hostbay/internal/awsapi"
@@ -155,5 +157,31 @@ func TestAwsMissingCLI(t *testing.T) {
 	_, err := (&AwsService{}).AwsSignIn(context.Background(), "owner", "sso-base", 80, 24)
 	if err == nil || !strings.Contains(err.Error(), "AWS CLI") {
 		t.Fatalf("want an error naming the AWS CLI, got %v", err)
+	}
+}
+
+func TestCopiedSecretIsClearedOnlyIfStillThere(t *testing.T) {
+	var mu sync.Mutex
+	clip := ""
+	old := awsClipboard
+	awsClipboard.set = func(s string) bool { mu.Lock(); clip = s; mu.Unlock(); return true }
+	awsClipboard.get = func() (string, bool) { mu.Lock(); defer mu.Unlock(); return clip, true }
+	t.Cleanup(func() { awsClipboard = old })
+	read := func() string { s, _ := awsClipboard.get(); return s }
+
+	copyThenClear("s3cr3t", 10*time.Millisecond)
+	if read() != "s3cr3t" {
+		t.Fatal("not copied")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if read() != "" {
+		t.Fatal("the copied secret was not cleared")
+	}
+
+	copyThenClear("s3cr3t", 10*time.Millisecond)
+	awsClipboard.set("something the user copied")
+	time.Sleep(50 * time.Millisecond)
+	if read() != "something the user copied" {
+		t.Fatal("cleared something else the user copied")
 	}
 }

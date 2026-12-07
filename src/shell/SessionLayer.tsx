@@ -113,7 +113,8 @@ function SessionViews({ c, view }: { c: Connection; view: TabKey }) {
   // The Files tab, and a file host's session: the two-pane view only.
   if (c.files) return <FilesView left={localPane()} />;
   if (c.engine) return <DockerTab conn={c} />;
-  if (c.aws) return <AwsTab />;
+  // Hidden tabs stay mounted; visible lets it forget revealed secrets.
+  if (c.aws) return <AwsTab visible={shown} />;
   if (isFileHost(c.host)) return <FilesView left={{ source: c.sessionId, name: c.host.alias }} fixedLeft />;
   // A database host's session ID is the databaseId databaseConnect returned.
   if (isDatabaseHost(c.host)) return <DatabaseTab conn={c} />;

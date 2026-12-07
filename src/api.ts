@@ -974,6 +974,18 @@ export const awsInstanceAction = (profile: string, region: string, id: string, a
 export const awsShell = (ownerId: string, profile: string, region: string, id: string, cols: number, rows: number) =>
   AwsService.AwsShell(ownerId, profile, region, id, cols, rows);
 export const awsSignIn = (ownerId: string, profile: string, cols: number, rows: number) => AwsService.AwsSignIn(ownerId, profile, cols, rows);
+// Secrets Manager. A value reaches the page only from awsSecretValue, when
+// the user clicks Reveal; awsSecretCopy copies in Go and returns nothing.
+export type AwsSecret = { name: string; arn: string; description: string; lastChanged: number; rotation: boolean };
+export const awsSecrets = (profile: string, region: string) => list(AwsService.AwsSecrets(profile, region) as Promise<AwsSecret[] | null>);
+export const awsSecretValue = (profile: string, region: string, id: string) =>
+  AwsService.AwsSecretValue(profile, region, id) as Promise<{ text: string; binary: boolean }>;
+export const awsSecretCopy = (profile: string, region: string, id: string) => AwsService.AwsSecretCopy(profile, region, id);
+export const awsSecretCreate = (profile: string, region: string, name: string, description: string, value: string) =>
+  AwsService.AwsSecretCreate(profile, region, name, description, value);
+export const awsSecretPut = (profile: string, region: string, id: string, value: string) => AwsService.AwsSecretPut(profile, region, id, value);
+/** Schedules deletion after a recovery window of 7 to 30 days. */
+export const awsSecretDelete = (profile: string, region: string, id: string, days: number) => AwsService.AwsSecretDelete(profile, region, id, days);
 export const awsProfileGet = (name: string) => AwsService.AwsProfileGet(name) as Promise<AwsProfileForm>;
 export const awsProfileSave = (f: AwsProfileForm, create: boolean) => AwsService.AwsProfileSave(f, create);
 export const awsProfileDelete = (name: string) => AwsService.AwsProfileDelete(name);
