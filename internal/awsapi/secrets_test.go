@@ -120,3 +120,18 @@ func TestSecretsErrorCarriesCodeNotValue(t *testing.T) {
 		t.Fatal("the error repeats the value")
 	}
 }
+
+func TestValidSecretID(t *testing.T) {
+	for id, want := range map[string]bool{
+		"app/db": true,
+		"arn:aws:secretsmanager:us-east-1:123456789012:secret:app/db-AbCdEf": true,
+		"":                        false,
+		"a\nb":                    false,
+		"a\x7fb":                  false,
+		strings.Repeat("x", 2049): false,
+	} {
+		if ValidSecretID(id) != want {
+			t.Errorf("ValidSecretID(%q) = %v", id, !want)
+		}
+	}
+}
