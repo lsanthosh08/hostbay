@@ -162,26 +162,83 @@ func TestAwsMissingCLI(t *testing.T) {
 
 func TestCopiedSecretIsClearedOnlyIfStillThere(t *testing.T) {
 	var mu sync.Mutex
-	clip := ""
+	clip, sets := "", 0
 	old := awsClipboard
-	awsClipboard.set = func(s string) bool { mu.Lock(); clip = s; mu.Unlock(); return true }
+	awsClipboard.set = func(s string) bool { mu.Lock(); clip = s; sets++; mu.Unlock(); return true }
 	awsClipboard.get = func() (string, bool) { mu.Lock(); defer mu.Unlock(); return clip, true }
 	t.Cleanup(func() { awsClipboard = old })
 	read := func() string { s, _ := awsClipboard.get(); return s }
+	waitFor := func(want string) {
+		t.Helper()
+		for end := time.Now().Add(2 * time.Second); read() != want; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("clipboard %q, want %q", read(), want)
+			}
+		}
+	}
 
-	copyThenClear("s3cr3t", 10*time.Millisecond)
+	copyThenClear("s3cr3t", 20*time.Millisecond)
 	if read() != "s3cr3t" {
 		t.Fatal("not copied")
 	}
-	time.Sleep(50 * time.Millisecond)
-	if read() != "" {
-		t.Fatal("the copied secret was not cleared")
-	}
+	waitFor("")
 
-	copyThenClear("s3cr3t", 10*time.Millisecond)
+	copyThenClear("s3cr3t", 20*time.Millisecond)
 	awsClipboard.set("something the user copied")
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
 	if read() != "something the user copied" {
 		t.Fatal("cleared something else the user copied")
+	}
+
+	// A second copy restarts the wait: the first copy's timer leaves it.
+	copyThenClear("s3cr3t", 300*time.Millisecond)
+	time.Sleep(150 * time.Millisecond)
+	copyThenClear("s3cr3t", 300*time.Millisecond)
+	time.Sleep(225 * time.Millisecond)
+	if read() != "s3cr3t" {
+		t.Fatal("the first copy's timer cleared the second copy")
+	}
+	waitFor("")
+
+	// Quitting clears a secret still waiting to be cleared, and only that.
+	copyThenClear("s3cr3t", time.Hour)
+	if err := (&AwsService{}).ServiceShutdown(); err != nil || read() != "" {
+		t.Fatalf("shutdown left %q (%v)", read(), err)
+	}
+	awsClipboard.set("later")
+	(&AwsService{}).ServiceShutdown()
+	if read() != "later" {
+		t.Fatal("shutdown cleared something it did not copy")
+	}
+
+	// A binary secret never reaches the clipboard.
+	mu.Lock()
+	before := sets
+	mu.Unlock()
+	if err := copySecretValue(awsapi.SecretValue{Binary: true}); err == nil {
+		t.Fatal("copied a binary secret")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if sets != before {
+		t.Fatal("a binary secret was written to the clipboard")
+	}
+}
+
+// Every secret call checks the ID before it reaches AWS.
+func TestSecretCallsRefuseBadIDs(t *testing.T) {
+	s := &AwsService{}
+	ctx := context.Background()
+	for _, id := range []string{"", "a\nb", strings.Repeat("x", 2049)} {
+		for name, err := range map[string]error{
+			"value":  func() error { _, err := s.AwsSecretValue(ctx, "p", "us-east-1", id); return err }(),
+			"copy":   s.AwsSecretCopy(ctx, "p", "us-east-1", id),
+			"put":    s.AwsSecretPut(ctx, "p", "us-east-1", id, "v"),
+			"delete": s.AwsSecretDelete(ctx, "p", "us-east-1", id, 7),
+		} {
+			if err == nil || !strings.Contains(err.Error(), "not a secret name or ARN") {
+				t.Errorf("%s(%q) = %v", name, id, err)
+			}
+		}
 	}
 }

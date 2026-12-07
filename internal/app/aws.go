@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -139,6 +140,10 @@ func (s *AwsService) AwsSecretCopy(ctx context.Context, profile, region, id stri
 	if err != nil {
 		return awsErr(p, err)
 	}
+	return copySecretValue(v)
+}
+
+func copySecretValue(v awsapi.SecretValue) error {
 	if v.Binary {
 		return errors.New("This secret holds binary data, which Hostbay does not show or copy.")
 	}
@@ -148,18 +153,56 @@ func (s *AwsService) AwsSecretCopy(ctx context.Context, profile, region, id stri
 	return nil
 }
 
+// copied is the secret last put on the clipboard, until it is cleared.
+// gen tells a stale timer from the current one.
+var copied struct {
+	sync.Mutex
+	text  string
+	gen   int
+	timer *time.Timer
+}
+
 // copyThenClear puts text on the clipboard and empties the clipboard after
-// a while, unless something else was copied since.
+// a while, unless something else was copied since. A new copy restarts
+// the wait, so a second copy of the same secret gets the full time.
 func copyThenClear(text string, after time.Duration) bool {
 	if !awsClipboard.set(text) {
 		return false
 	}
-	time.AfterFunc(after, func() {
-		if cur, ok := awsClipboard.get(); ok && cur == text {
-			awsClipboard.set("")
-		}
-	})
+	copied.Lock()
+	defer copied.Unlock()
+	if copied.timer != nil {
+		copied.timer.Stop()
+	}
+	copied.gen++
+	gen := copied.gen
+	copied.text = text
+	copied.timer = time.AfterFunc(after, func() { clearCopied(gen) })
 	return true
+}
+
+// clearCopied empties the clipboard if it still holds the secret copied
+// as gen, or with gen 0 whatever secret was copied last. The lock is let
+// go before the clipboard calls, which wait for the main thread.
+func clearCopied(gen int) {
+	copied.Lock()
+	text := copied.text
+	if text == "" || (gen != 0 && gen != copied.gen) {
+		copied.Unlock()
+		return
+	}
+	copied.text = ""
+	copied.Unlock()
+	if cur, ok := awsClipboard.get(); ok && cur == text {
+		awsClipboard.set("")
+	}
+}
+
+// ServiceShutdown clears a copied secret still on the clipboard when the
+// app quits, since the timer that would clear it dies with the app.
+func (*AwsService) ServiceShutdown() error {
+	clearCopied(0)
+	return nil
 }
 
 // AwsSecretCreate creates a secret; the tab has already confirmed it.
