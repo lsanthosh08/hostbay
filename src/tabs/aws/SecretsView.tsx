@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as api from "../../api";
 import type { AwsSecret } from "../../api";
 import { t } from "../../i18n";
@@ -35,6 +35,10 @@ export function SecretsView({ secrets, profile, region, account, visible, onChan
   const [busy, setBusy] = useState("");
   const [editing, setEditing] = useState<Editing | null>(null);
 
+  // A Reveal still on its way when the tab is hidden is dropped, so the
+  // value never lands in a hidden tab.
+  const live = useRef(visible);
+  live.current = visible;
   useEffect(() => {
     if (!visible) setShown({});
   }, [visible]);
@@ -53,6 +57,7 @@ export function SecretsView({ secrets, profile, region, account, visible, onChan
   const reveal = (s: AwsSecret) =>
     run(s.name, async () => {
       const v = await api.awsSecretValue(profile, region, s.arn || s.name);
+      if (!live.current) return;
       setShown((m) => ({ ...m, [s.name]: v.binary ? t("aws.secretBinary") : v.text }));
     });
   const hide = (name: string) =>
