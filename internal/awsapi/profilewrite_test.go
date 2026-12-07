@@ -239,3 +239,37 @@ func TestProfileKinds(t *testing.T) {
 		}
 	}
 }
+
+// An existing credentials file looser than 0600 is tightened on write, and
+// every backup (which holds the old keys) is 0600; the config file keeps
+// its own mode.
+func TestWriteAWSFileModes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix modes")
+	}
+	dir := t.TempDir()
+	cred, cfg := filepath.Join(dir, "credentials"), filepath.Join(dir, "config")
+	for _, p := range []string{cred, cfg} {
+		if err := os.WriteFile(p, []byte("[x]\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writeAWSFile(cred, []byte("[y]\n"), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAWSFile(cfg, []byte("[y]\n"), false); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]os.FileMode{cred: 0o600, cred + ".hostbay.bak": 0o600, cfg: 0o644, cfg + ".hostbay.bak": 0o600} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != want {
+			t.Errorf("%s: mode %v, want %v", filepath.Base(p), fi.Mode().Perm(), want)
+		}
+	}
+}
