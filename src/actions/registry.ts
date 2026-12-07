@@ -4,6 +4,7 @@ import {
   AddIcon,
   AIIcon,
   ArchiveIcon,
+  AwsIcon,
   CommandIcon,
   DeleteIcon,
   DownloadIcon,
@@ -58,6 +59,8 @@ export type AppCommands = {
   openSerial(): void;
   /** Opens the Files tab, this computer's disk in two panes. */
   openFiles(): void;
+  /** Opens the AWS tab, or focuses it when open. */
+  openAws(): void;
   showTransfers(): void;
   /** Opens the Settings tab at a category. */
   openSettings(section: SettingsSection): void;
@@ -123,6 +126,7 @@ export const actions: Action[] = [
   { id: "panel.hosts", label: "nav.hosts", icon: HostsIcon, rail: "top", run: (app) => app.showPanel("hosts") },
   // A tab, not a side panel: the two-pane Files view with Local on the left.
   { id: "files.open", label: "nav.files", icon: FilesIcon, rail: "top", run: (app) => app.openFiles() },
+  { id: "aws.open", label: "aws.title", icon: AwsIcon, rail: "top", run: (app) => app.openAws() },
   { id: "panel.tunnels", label: "nav.tunnels", icon: TunnelIcon, rail: "top", run: (app) => app.showPanel("tunnels") },
   { id: "panel.vpns", label: "nav.vpns", icon: VpnIcon, rail: "top", run: (app) => app.showPanel("vpns") },
   { id: "ai.sidebar", label: "ai.toggle", icon: AIIcon, rail: "top", run: (app) => app.toggleAISidebar() },

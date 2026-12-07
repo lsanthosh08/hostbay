@@ -1,5 +1,5 @@
 import { Browser } from "@wailsio/runtime";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import * as api from "../../api";
 import type { AppError, AwsDatabase, AwsIdentity, AwsInstance, AwsInstanceAction, AwsProfile, AwsTools } from "../../api";
 import { t } from "../../i18n";
@@ -14,7 +14,7 @@ import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Select } from "../../ui/Select";
 import { useToast } from "../../ui/toast";
 import { useHostManager } from "../../components/HostManager";
-import { databaseDraft, instanceActions, instanceDraft, matches, missingClusterEndpoints, signInNeeded } from "./aws";
+import { databaseDraft, instanceActions, instanceDraft, matches, missingClusterEndpoints, rescope, signInNeeded } from "./aws";
 
 const CLI_INSTALL = "https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html";
 const PLUGIN_INSTALL = "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html";
@@ -30,7 +30,8 @@ const td = "px-3 py-2 border-t border-line align-top";
  * instance opens an SSM shell, and starts, stops or reboots after a
  * confirmation naming the account, region and instance. Credentials stay
  * in Go; the backend holds no session, so every call names the profile
- * and region.
+ * and region. Nothing calls AWS until the user clicks Connect; choosing
+ * another profile or region disconnects.
  */
 export function AwsTab() {
   const { openAwsTerm } = useSessions();
@@ -39,8 +40,8 @@ export function AwsTab() {
   const { push } = useToast();
   const [profiles, setProfiles] = useState<AwsProfile[] | null>(null);
   const [tools, setTools] = useState<AwsTools>({ cli: true, plugin: true });
-  const [profile, setProfile] = useState("");
-  const [region, setRegion] = useState("");
+  const [scope, scopeTo] = useReducer(rescope, { profile: "", region: "", connected: false });
+  const { profile, region, connected } = scope;
   const [regions, setRegions] = useState<api.AwsRegionList>({ regions: [], checked: true });
   const [identity, setIdentity] = useState<AwsIdentity | null>(null);
   const [error, setError] = useState<AppError | null>(null);
@@ -54,8 +55,10 @@ export function AwsTab() {
   // a slow list for the profile or region just left never replaces this one.
   const seq = useRef(0);
 
+  // Reads only the files on this computer: no AWS call until Connect.
   useEffect(() => {
     api.awsTools().then(setTools, () => {});
+    api.awsKnownRegions().then((rs) => setRegions({ regions: rs, checked: true }), () => {});
     api.awsProfiles().then(
       (ps) => {
         setProfiles(ps);
@@ -68,19 +71,22 @@ export function AwsTab() {
     );
   }, []);
 
-  // A new profile or region drops the old one's rows and account, so no
-  // action or confirm mixes the two while the new list loads.
-  const scopeTo = (p: string, r: string) => {
-    setProfile(p);
-    setRegion(r);
+  // Disconnected (a new profile or region, or Disconnect): drop the old
+  // rows, account and error, and any answer still on its way, so no action
+  // or confirm mixes two scopes.
+  useEffect(() => {
+    if (connected) return;
+    seq.current++;
+    setLoading(false);
+    setError(null);
     setIdentity(null);
     setInstances([]);
     setDatabases([]);
-  };
-  const pick = (p: AwsProfile) => scopeTo(p.name, p.region || "us-east-1");
+  }, [profile, region, connected]);
+  const pick = (p: AwsProfile) => scopeTo({ type: "profile", profile: p.name, region: p.region || "us-east-1" });
 
   const load = useCallback(async () => {
-    if (!profile || !region) return;
+    if (!connected || !profile || !region) return;
     const mine = ++seq.current;
     setLoading(true);
     setError(null);
@@ -105,8 +111,9 @@ export function AwsTab() {
     } finally {
       if (mine === seq.current) setLoading(false);
     }
-  }, [profile, region, view]);
+  }, [profile, region, view, connected]);
 
+  // Loads only while connected: on Connect, and on a view change after it.
   useEffect(() => {
     load();
   }, [load]);
@@ -173,7 +180,7 @@ export function AwsTab() {
             </option>
           ))}
         </Select>
-        <Select aria-label={t("aws.region")} value={region} onChange={(e) => scopeTo(profile, e.target.value)}>
+        <Select aria-label={t("aws.region")} value={region} onChange={(e) => scopeTo({ type: "region", region: e.target.value })}>
           {regionChoices.map((r) => (
             <option key={r} value={r}>
               {r}
@@ -190,9 +197,20 @@ export function AwsTab() {
           ]}
         />
         <Input placeholder={t("aws.filter")} aria-label={t("aws.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} className="w-40" />
-        <Button size="sm" onClick={() => load()} disabled={loading}>
-          {t("aws.refresh")}
-        </Button>
+        {connected ? (
+          <>
+            <Button size="sm" onClick={() => load()} disabled={loading}>
+              {t("aws.refresh")}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => scopeTo({ type: "disconnect" })}>
+              {t("aws.disconnect")}
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" variant="primary" onClick={() => scopeTo({ type: "connect" })} disabled={!profile || !region}>
+            {t("aws.connect")}
+          </Button>
+        )}
         {identity && (
           <span className="text-xs text-muted ml-auto allow-select break-all">{t("aws.account", { account: identity.account, arn: identity.arn })}</span>
         )}
@@ -231,8 +249,9 @@ export function AwsTab() {
         )}
       </div>
       <div className="flex-1 min-h-0 overflow-auto">
-        {!error && !loading && view === "ec2" && instances.length === 0 && <EmptyState>{t("aws.noInstances", { region })}</EmptyState>}
-        {!error && !loading && view === "rds" && databases.length === 0 && <EmptyState>{t("aws.noDatabases", { region })}</EmptyState>}
+        {!connected && profiles && <EmptyState icon={AwsIcon}>{t("aws.notConnected")}</EmptyState>}
+        {connected && !error && !loading && view === "ec2" && instances.length === 0 && <EmptyState>{t("aws.noInstances", { region })}</EmptyState>}
+        {connected && !error && !loading && view === "rds" && databases.length === 0 && <EmptyState>{t("aws.noDatabases", { region })}</EmptyState>}
         {filter.trim() && (view === "ec2" ? instances.length > 0 && !shownInstances.length : databases.length > 0 && !shownDatabases.length) && (
           <p className="text-sm text-muted p-4">{t("aws.noMatch")}</p>
         )}

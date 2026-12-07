@@ -44,6 +44,10 @@ type AwsRegionList struct {
 
 func (*AwsService) AwsProfiles() ([]awsapi.Profile, error) { return awsapi.Profiles() }
 
+// AwsKnownRegions is the built-in region list; it calls nothing, so the
+// tab can offer regions before the user connects.
+func (*AwsService) AwsKnownRegions() []string { return awsapi.KnownRegions() }
+
 func (*AwsService) AwsTools() AwsTools {
 	_, err := awsapi.FindCLI()
 	return AwsTools{CLI: err == nil, Plugin: awsapi.HasPlugin()}

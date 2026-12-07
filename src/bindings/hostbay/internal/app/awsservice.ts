@@ -5,8 +5,7 @@
  * AwsService serves the AWS tab: the profiles in this computer's AWS
  * config, and per profile and region the account, EC2 instances and RDS
  * databases. It holds no session: every call names its profile and
- * region, and credentials load from the AWS config each time and never
- * leave Go. SSO sign-in and SSM shells run the user's aws program in a
+ * region. Credentials come from the AWS config and never leave Go. SSO sign-in and SSM shells run the user's aws program in a
  * terminal tab with an argument list Go builds.
  * @module
  */
@@ -41,6 +40,14 @@ export function AwsInstanceAction(profile: string, region: string, id: string, a
 
 export function AwsInstances(profile: string, region: string): $CancellablePromise<awsapi$0.Instance[] | null> {
     return $Call.ByID(1775813120, profile, region);
+}
+
+/**
+ * AwsKnownRegions is the built-in region list; it calls nothing, so the
+ * tab can offer regions before the user connects.
+ */
+export function AwsKnownRegions(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(1141159676);
 }
 
 export function AwsProfiles(): $CancellablePromise<awsapi$0.Profile[] | null> {

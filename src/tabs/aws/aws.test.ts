@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AwsDatabase, AwsInstance } from "../../api";
-import { databaseDraft, instanceActions, instanceDraft, matches, missingClusterEndpoints, signInNeeded } from "./aws";
+import { databaseDraft, instanceActions, instanceDraft, matches, missingClusterEndpoints, rescope, signInNeeded } from "./aws";
 
 const inst = (over: Partial<AwsInstance> = {}): AwsInstance => ({
   id: "i-0123456789abcdef0",
@@ -113,5 +113,26 @@ describe("missingClusterEndpoints", () => {
   });
   it("is empty when every endpoint was found", () => {
     expect(missingClusterEndpoints([row("solo")])).toBe("");
+  });
+});
+
+describe("rescope", () => {
+  const off = { profile: "dev", region: "us-east-1", connected: false };
+  const on = { ...off, connected: true };
+
+  it("starts no connection when a profile or region is chosen", () => {
+    expect(rescope(off, { type: "profile", profile: "prod", region: "eu-west-1" })).toEqual({ profile: "prod", region: "eu-west-1", connected: false });
+    expect(rescope(off, { type: "region", region: "eu-west-1" }).connected).toBe(false);
+  });
+
+  it("disconnects when the profile or region changes after Connect", () => {
+    expect(rescope(on, { type: "profile", profile: "prod", region: "us-east-1" }).connected).toBe(false);
+    expect(rescope(on, { type: "region", region: "ap-southeast-1" })).toEqual({ profile: "dev", region: "ap-southeast-1", connected: false });
+  });
+
+  it("connects only on Connect, and only with a profile and region", () => {
+    expect(rescope(off, { type: "connect" })).toEqual(on);
+    expect(rescope({ profile: "", region: "us-east-1", connected: false }, { type: "connect" }).connected).toBe(false);
+    expect(rescope(on, { type: "disconnect" })).toEqual(off);
   });
 });

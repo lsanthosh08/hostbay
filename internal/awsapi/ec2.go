@@ -97,6 +97,10 @@ func (c *Client) Regions(ctx context.Context) (regions []string, checked bool, e
 	return r.Names, true, nil
 }
 
+// KnownRegions is the built-in region list, offered before the tab
+// connects and so before the account's own list can be read.
+func KnownRegions() []string { return slices.Clone(knownRegions) }
+
 // knownRegions are the commercial regions, for when the account's own list
 // cannot be read.
 var knownRegions = []string{

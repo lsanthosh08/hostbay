@@ -944,6 +944,8 @@ export type AwsDatabase = {
 export type AwsInstanceAction = "start" | "stop" | "reboot";
 export const awsProfiles = () => list(AwsService.AwsProfiles() as Promise<AwsProfile[] | null>);
 export const awsTools = () => AwsService.AwsTools() as Promise<AwsTools>;
+/** The built-in region list; calls nothing on AWS. */
+export const awsKnownRegions = () => list(AwsService.AwsKnownRegions());
 export const awsAccount = (profile: string, region: string) => AwsService.AwsAccount(profile, region) as Promise<AwsIdentity>;
 export const awsRegions = (profile: string, region: string) =>
   AwsService.AwsRegions(profile, region).then((r) => ({ regions: r?.regions ?? [], checked: !!r?.checked }));

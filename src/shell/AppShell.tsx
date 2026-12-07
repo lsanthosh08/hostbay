@@ -127,6 +127,7 @@ export function AppShell() {
         .catch((e) => push("error", api.errorInfo(e).message)),
     openSerial: sessions.openSerial,
     openFiles: sessions.openFiles,
+    openAws: sessions.openAws,
     showTransfers: () => setTransfersOpen(true),
     openSettings: (section) => sessions.showSettings(section),
     toggleTheme,

@@ -54,3 +54,29 @@ export function databaseDraft(d: AwsDatabase): Partial<Host> | null {
     tags: ["aws"],
   };
 }
+
+/** The profile and region the tab is on, and whether the user clicked
+ *  Connect for them. Nothing calls AWS while connected is false. */
+export type AwsScope = { profile: string; region: string; connected: boolean };
+
+export type AwsScopeEvent =
+  | { type: "profile"; profile: string; region: string }
+  | { type: "region"; region: string }
+  | { type: "connect" }
+  | { type: "disconnect" };
+
+/** The tab's scope after an event. Choosing a profile or a region always
+ *  disconnects, so the tab never calls AWS for a choice the user has not
+ *  confirmed with Connect; Connect needs both chosen. */
+export function rescope(s: AwsScope, e: AwsScopeEvent): AwsScope {
+  switch (e.type) {
+    case "profile":
+      return { profile: e.profile, region: e.region, connected: false };
+    case "region":
+      return { ...s, region: e.region, connected: false };
+    case "connect":
+      return { ...s, connected: !!s.profile && !!s.region };
+    case "disconnect":
+      return { ...s, connected: false };
+  }
+}
