@@ -27,7 +27,7 @@ x509-cert = "0.2"
 # Standard RDP Security (src/stdsec.rs): IronRDP has no RC4 key exchange.
 md-5 = "0.11"
 sha1 = "0.11"
-num-bigint = "0.4"
+num-bigint = "0.5"
 pkcs1 = "0.7"
 getrandom = "0.2"
 
