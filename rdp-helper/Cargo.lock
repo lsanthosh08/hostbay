@@ -1159,7 +1159,7 @@ dependencies = [
  "base64",
  "clipboard-win",
  "cpal",
- "getrandom 0.2.17",
+ "getrandom 0.4.3",
  "ironrdp",
  "ironrdp-blocking",
  "md-5 0.11.0",
