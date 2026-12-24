@@ -52,3 +52,7 @@ channel. Without the option the client behaves as before.
      if (! this.ws.binaryType)
          throw new Error("WebSocket doesn't support binaryType.  Try a different browser.");
 ```
+
+`thirdparty/rng.js`: seed `rng_pool` from `crypto.getRandomValues` when
+available, keeping the legacy `Math.random()` loop only as a fallback when Web
+Crypto is absent.

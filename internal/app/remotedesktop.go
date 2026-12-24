@@ -326,11 +326,17 @@ func (s *SpiceService) channel(v *spiceSession, link []byte) (net.Conn, []byte, 
 
 	conn, err := v.dial()
 	if err != nil {
+		s.mu.Lock()
+		delete(v.linked, key)
+		s.mu.Unlock()
 		return nil, nil, err
 	}
 	rc, reply, err := remotedesktop.SpiceSignIn(conn, link, v.password, v.tls)
 	if err != nil {
 		conn.Close()
+		s.mu.Lock()
+		delete(v.linked, key)
+		s.mu.Unlock()
 		return nil, nil, err
 	}
 	s.mu.Lock()

@@ -259,17 +259,34 @@ func (s *Session) handshake(ctx context.Context, r *bufio.Reader, c Connect) err
 	}
 }
 
-// readMsg reads one line, which must be a JSON message.
+const maxHelperLine = 32 << 20
+
+// readMsg reads one line, which must be a JSON message no larger than maxHelperLine.
 func readMsg(r *bufio.Reader) (msg, error) {
 	var m msg
-	line, err := r.ReadBytes('\n')
-	if err != nil {
-		if err == io.EOF {
-			err = io.ErrUnexpectedEOF
+	var line []byte
+	for {
+		frag, err := r.ReadSlice('\n')
+		if err == bufio.ErrBufferFull {
+			if len(line)+len(frag) > maxHelperLine {
+				return m, errors.New("rdp helper message exceeded maximum size")
+			}
+			line = append(line, frag...)
+			continue
 		}
-		return m, err
+		if err != nil {
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
+			return m, err
+		}
+		if len(line)+len(frag) > maxHelperLine {
+			return m, errors.New("rdp helper message exceeded maximum size")
+		}
+		line = append(line, frag...)
+		break
 	}
-	err = json.Unmarshal(line, &m)
+	err := json.Unmarshal(line, &m)
 	return m, err
 }
 

@@ -164,6 +164,7 @@ func TestSizeCarriesSignedInWithoutNLA(t *testing.T) {
 		t.Fatal(err)
 	}
 	recv(t, r.certs)
+	recv(t, r.texts)
 	s.Close()
 	got := collect(t, s)
 	if len(got) == 0 || got[0][0] != MsgSize || len(got[0]) != 6 || got[0][5]&1 != 1 {

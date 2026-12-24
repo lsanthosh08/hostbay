@@ -229,7 +229,8 @@ fn build_input_stream(mic: Mic) -> Option<cpal::Stream> {
                 m.pcm.extend(v.to_le_bytes());
             }
             while m.pcm.len() > MAX_BYTES {
-                m.pcm.pop_front();
+                let _ = m.pcm.pop_front();
+                let _ = m.pcm.pop_front();
             }
         },
         err_fn,
@@ -253,7 +254,8 @@ fn build_input_stream(mic: Mic) -> Option<cpal::Stream> {
                     m.pcm.extend(v.to_le_bytes());
                 }
                 while m.pcm.len() > MAX_BYTES {
-                    m.pcm.pop_front();
+                    let _ = m.pcm.pop_front();
+                    let _ = m.pcm.pop_front();
                 }
             },
             err_fn,

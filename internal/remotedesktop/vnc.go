@@ -265,13 +265,22 @@ func ardAuth(rw io.ReadWriter, user, password string) error {
 		return err
 	}
 	p, serverPub := new(big.Int).SetBytes(b[:n]), new(big.Int).SetBytes(b[n:])
-	if p.Cmp(big.NewInt(3)) < 0 {
+	two := big.NewInt(2)
+	pMinusTwo := new(big.Int).Sub(p, two)
+	if p.Cmp(big.NewInt(3)) < 0 || !p.ProbablyPrime(20) {
 		return errors.New("the server sent an unusable Apple Remote Desktop key")
 	}
-	priv, err := rand.Int(rand.Reader, p)
+	if g < 2 || big.NewInt(int64(g)).Cmp(pMinusTwo) > 0 {
+		return errors.New("the server sent an unusable Apple Remote Desktop generator")
+	}
+	if serverPub.Cmp(two) < 0 || serverPub.Cmp(pMinusTwo) > 0 {
+		return errors.New("the server sent an unusable Apple Remote Desktop public value")
+	}
+	priv, err := rand.Int(rand.Reader, pMinusTwo)
 	if err != nil {
 		return err
 	}
+	priv.Add(priv, two)
 	pub := new(big.Int).Exp(big.NewInt(int64(g)), priv, p)
 	key := md5.Sum(new(big.Int).Exp(serverPub, priv, p).FillBytes(make([]byte, n)))
 

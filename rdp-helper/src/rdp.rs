@@ -56,6 +56,9 @@ const FILE_LIST_NAME: &str = "FileGroupDescriptorW";
 /// Chunk read from a local file per RANGE request when the server doesn't ask
 /// for a specific size.
 const UPLOAD_CHUNK: u32 = 4 * 1024 * 1024;
+const MAX_CLIP_DEPTH: usize = 16;
+const MAX_CLIP_FILES: usize = 512;
+const MAX_CLIP_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
 
 /// One local file staged for upload: its wire descriptor + absolute source path.
 struct LocalFile {
@@ -136,6 +139,15 @@ struct ClipShared {
     self_written_change: isize,
 }
 
+impl Drop for ClipShared {
+    fn drop(&mut self) {
+        self.dl_files.clear();
+        if let Some(dir) = self.dl_dir.take() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
 struct AppClip {
     out: Sink,
     shared: Arc<Mutex<ClipShared>>,
@@ -154,18 +166,28 @@ fn text_to_utf16le(s: &str) -> Vec<u8> {
     v
 }
 
-/// Flatten a set of Mac paths (files and/or directories) into wire
-/// FileDescriptors + their absolute source paths. Directories recurse; each
-/// child carries a `relative_path` rooted at the dropped item's name.
+/// Flatten a set of local paths (files and/or directories) into wire
+/// FileDescriptors + their absolute source paths. Directories recurse up to
+/// MAX_CLIP_DEPTH and MAX_CLIP_FILES; symlinks are skipped to avoid loops and
+/// unintended file disclosure.
 fn flatten_local(paths: &[String]) -> Vec<LocalFile> {
-    fn walk(abs: &std::path::Path, rel: Option<String>, out: &mut Vec<LocalFile>) {
+    fn walk(abs: &std::path::Path, rel: Option<String>, depth: usize, out: &mut Vec<LocalFile>) {
+        if depth > MAX_CLIP_DEPTH || out.len() >= MAX_CLIP_FILES {
+            return;
+        }
         let name = abs.file_name().map(|n| n.to_string_lossy().into_owned());
         let Some(name) = name else { return };
-        let meta = match std::fs::metadata(abs) {
+        let meta = match std::fs::symlink_metadata(abs) {
             Ok(m) => m,
             Err(_) => return,
         };
+        if meta.file_type().is_symlink() {
+            return;
+        }
         let is_dir = meta.is_dir();
+        if !is_dir && !meta.is_file() {
+            return;
+        }
         let attrs = if is_dir {
             ClipboardFileAttributes::DIRECTORY
         } else {
@@ -186,14 +208,20 @@ fn flatten_local(paths: &[String]) -> Vec<LocalFile> {
             };
             if let Ok(entries) = std::fs::read_dir(abs) {
                 for e in entries.flatten() {
-                    walk(&e.path(), Some(child_rel.clone()), out);
+                    if out.len() >= MAX_CLIP_FILES {
+                        break;
+                    }
+                    walk(&e.path(), Some(child_rel.clone()), depth + 1, out);
                 }
             }
         }
     }
     let mut out = Vec::new();
     for p in paths {
-        walk(std::path::Path::new(p), None, &mut out);
+        if out.len() >= MAX_CLIP_FILES {
+            break;
+        }
+        walk(std::path::Path::new(p), None, 0, &mut out);
     }
     out
 }
@@ -288,13 +316,13 @@ impl CliprdrBackend for AppClip {
     }
 
     fn on_format_data_request(&mut self, request: FormatDataRequest) {
-        // Remote is pasting from us. Serve files if it asked for the file list,
-        // else serve staged text.
+        // Remote is pasting from us. Serve files only when it explicitly asks
+        // for the file-list format, else serve staged text.
         let want_files = {
             let s = self.shared.lock().unwrap();
             !s.local_files.is_empty()
-                && (Some(request.format) == s.remote_file_format
-                    || s.local_text_utf16le.is_none())
+                && s.remote_file_format.is_some()
+                && Some(request.format) == s.remote_file_format
         };
         if want_files {
             let list = PackedFileList {
@@ -383,13 +411,12 @@ impl CliprdrBackend for AppClip {
             )));
             return;
         }
-        // RANGE request: read the asked-for slice.
-        // ponytail: re-opens + seeks per chunk — O(chunks) opens. Fine for
-        // typical sizes; keep a handle cache if huge files get slow.
+        // RANGE request: read the asked-for slice, capped to UPLOAD_CHUNK so a
+        // server cannot force an unbounded allocation.
         let want = if request.requested_size == 0 {
             UPLOAD_CHUNK
         } else {
-            request.requested_size
+            request.requested_size.min(UPLOAD_CHUNK)
         };
         let data = read_slice(&path, request.position, want as usize);
         match data {
@@ -431,11 +458,20 @@ impl CliprdrBackend for AppClip {
             let Some(df) = s.dl_files.get_mut(&index) else {
                 return;
             };
-            let _ = df.file.write_all(&data);
-            df.written += data.len() as u64;
-            df.remaining = df.remaining.saturating_sub(data.len() as u64);
-            let done = df.remaining == 0;
-            (done, done && s.dl_pending <= 1)
+            let write_ok = if data.len() as u64 <= df.remaining {
+                df.file.write_all(&data).is_ok()
+            } else {
+                false
+            };
+            if !write_ok {
+                eprintln!("[rdp-clip] write failed or exceeded declared size for file {index}");
+                (true, s.dl_pending <= 1)
+            } else {
+                df.written += data.len() as u64;
+                df.remaining = df.remaining.saturating_sub(data.len() as u64);
+                let done = df.remaining == 0;
+                (done, done && s.dl_pending <= 1)
+            }
         };
         if done {
             self.finish_download_file(index);
@@ -453,42 +489,82 @@ impl CliprdrBackend for AppClip {
 }
 
 impl AppClip {
-    /// Remote sent its file list — create the scratch dir, make directories,
-    /// open files, and kick off the first chunk request for each file.
+    /// Remote sent its file list — create a private randomized scratch dir,
+    /// make directories, open files (within count/size caps), and kick off the
+    /// first chunk request for each file.
     fn begin_download(&self, files: Vec<FileDescriptor>) {
-        let dir = std::env::temp_dir().join(format!("hostbay-rdp-clip-{}", std::process::id()));
+        if files.len() > MAX_CLIP_FILES {
+            eprintln!("[rdp-clip] refused {} file(s): exceeds limit {MAX_CLIP_FILES}", files.len());
+            return;
+        }
+        let total: u64 = files.iter().filter(|d| !is_dir_desc(d)).try_fold(0u64, |acc, d| {
+            acc.checked_add(d.file_size.unwrap_or(0))
+        }).unwrap_or(u64::MAX);
+        if total > MAX_CLIP_DOWNLOAD_BYTES {
+            eprintln!("[rdp-clip] refused download of {total} bytes: exceeds limit {MAX_CLIP_DOWNLOAD_BYTES}");
+            return;
+        }
+        let mut nonce = [0u8; 16];
+        if getrandom::getrandom(&mut nonce).is_err() {
+            eprintln!("[rdp-clip] failed to generate random temp dir name");
+            return;
+        }
+        let suffix: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
+        let dir = std::env::temp_dir().join(format!("hostbay-rdp-clip-{}-{suffix}", std::process::id()));
         eprintln!("[rdp-clip] begin_download: {} file(s) -> {}", files.len(), dir.display());
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::create_dir_all(&dir);
+        let created = {
+            let mut b = std::fs::DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt as _;
+                b.mode(0o700);
+            }
+            b.create(&dir)
+        };
+        if let Err(e) = created {
+            eprintln!("[rdp-clip] failed to create scratch dir: {e}");
+            return;
+        }
+
+        let prev_dir = {
+            let mut s = self.shared.lock().unwrap();
+            s.dl_files.clear();
+            s.dl_streams.clear();
+            s.dl_pending = 0;
+            s.dl_dir.replace(dir.clone())
+        };
+        if let Some(old) = prev_dir {
+            let _ = std::fs::remove_dir_all(&old);
+        }
 
         let mut roots: Vec<std::path::PathBuf> = Vec::new();
         {
             let mut s = self.shared.lock().unwrap();
-            s.dl_dir = Some(dir.clone());
-            s.dl_files.clear();
-            s.dl_streams.clear();
-            s.dl_pending = 0;
-
             for (idx, d) in files.iter().enumerate() {
                 let target = dl_target(&dir, d);
                 if d.relative_path.is_none() {
                     roots.push(target.clone());
                 }
                 if is_dir_desc(d) {
-                    let _ = std::fs::create_dir_all(&target);
+                    if let Err(e) = std::fs::create_dir_all(&target) {
+                        eprintln!("[rdp-clip] mkdir failed: {e}");
+                    }
                     continue;
                 }
                 if let Some(parent) = target.parent() {
-                    let _ = std::fs::create_dir_all(parent);
+                    if let Err(e) = std::fs::create_dir_all(parent) {
+                        eprintln!("[rdp-clip] mkdir parent failed: {e}");
+                        continue;
+                    }
                 }
-                match std::fs::File::create(&target) {
+                match std::fs::OpenOptions::new().write(true).create_new(true).open(&target) {
                     Ok(file) => {
                         let remaining = d.file_size.unwrap_or(0);
                         s.dl_files
                             .insert(idx, DownloadFile { file, remaining, written: 0 });
                         s.dl_pending += 1;
                     }
-                    Err(_) => {}
+                    Err(e) => eprintln!("[rdp-clip] create failed: {e}"),
                 }
             }
         }
@@ -859,18 +935,15 @@ fn connect(
     // Register the clipboard virtual channel (bidirectional text sync).
     let shared: Arc<Mutex<ClipShared>> = Arc::new(Mutex::new(ClipShared::default()));
     let backend = AppClip { out: out.clone(), shared: Arc::clone(&shared) };
-    // Mic input rides the AUDIO_INPUT dynamic virtual channel (over drdynvc).
+    // Microphone capture stays disabled (enable_audio_capture: false) until a
+    // per-host consent toggle and UI indicator exist.
     let mic: crate::audin::Mic = Arc::new(Mutex::new(crate::audin::MicShared::default()));
-    let drdynvc = ironrdp::dvc::DrdynvcClient::new()
-        .with_dynamic_channel(crate::audin::AudinChannel::new(Arc::clone(&mic)));
     let mut connector = connector::ClientConnector::new(cfg, client_addr)
         .with_static_channel(Cliprdr::new(Box::new(backend)))
         // Remote speaker output (rdpsnd).
         .with_static_channel(ironrdp::rdpsnd::client::Rdpsnd::new(Box::new(
             crate::audio::AudioOut::new(),
-        )))
-        // Dynamic channels (mic input via AUDIO_INPUT).
-        .with_static_channel(drdynvc);
+        )));
     let should_upgrade = ironrdp_blocking::connect_begin(&mut framed, &mut connector)
         .map_err(|e| fail(&e, security, "connect begin", false))?;
 

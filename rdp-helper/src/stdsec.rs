@@ -139,6 +139,12 @@ impl<S> Legacy<S> {
                     server.method
                 )));
             }
+            if server.level < LEVEL_CLIENT_COMPATIBLE {
+                return Err(bad(format!(
+                    "the server chose encryption level {:#x}, below Client Compatible; Hostbay refused to send the password",
+                    server.level
+                )));
+            }
             self.cert = Some(server.cert.clone());
             self.server = Some(server);
             self.message_channel = message_channel(&pdu);
@@ -258,6 +264,10 @@ impl<S: Read> Read for Legacy<S> {
                 continue;
             }
             // A read timeout (the active loop's 12 ms) keeps the partial PDU.
+            const MAX_RX_RAW: usize = 16 * 1024 * 1024;
+            if self.rx_raw.len() > MAX_RX_RAW {
+                return Err(bad("incoming RDP PDU buffer exceeded maximum size"));
+            }
             let mut chunk = [0u8; 16 * 1024];
             let n = self.inner.read(&mut chunk)?;
             if n == 0 {
@@ -311,7 +321,8 @@ fn fast_path_body(pdu: &[u8]) -> io::Result<usize> {
 
 /// A fast-path PDU with a two-byte length, as FreeRDP writes them.
 fn fast_path(header: u8, body: &[u8]) -> Vec<u8> {
-    let len = (body.len() + 3) as u16;
+    debug_assert!(body.len() + 3 <= 0x7FFF);
+    let len = (body.len() + 3).min(0x7FFF) as u16;
     let mut v = vec![header];
     v.extend_from_slice(&(0x8000 | len).to_be_bytes());
     v.extend_from_slice(body);
@@ -398,19 +409,22 @@ fn strip_server_security(pdu: &[u8]) -> io::Result<(Vec<u8>, ServerKey)> {
     let server = parse_server_security(block)?;
 
     let replacement = [0x02, 0x0C, 0x0C, 0x00, 0, 0, 0, 0, 0, 0, 0, 0];
-    let shrink = len - replacement.len();
+    let shrink = len.checked_sub(replacement.len()).ok_or_else(|| bad("short server security block"))?;
     let mut out = [&pdu[..at], &replacement[..], &pdu[at + len..]].concat();
     if shrink == 0 {
         return Ok((out, server));
     }
 
     // TPKT length.
-    let tpkt = u16::from_be_bytes([out[2], out[3]]) as usize - shrink;
+    if out.len() < 4 {
+        return Err(bad("short TPKT header"));
+    }
+    let tpkt = (u16::from_be_bytes([out[2], out[3]]) as usize).checked_sub(shrink).ok_or_else(|| bad("bad TPKT length"))?;
     out[2..4].copy_from_slice(&(tpkt as u16).to_be_bytes());
     // BER: Connect-Response (tag 7F 66 at 7), then its fields up to userData.
     let mut p = 9;
     let outer = ber_len(&out, p)?;
-    set_ber_len(&mut out, p, outer.0 - shrink)?;
+    set_ber_len(&mut out, p, outer.0.checked_sub(shrink).ok_or_else(|| bad("bad BER length"))?)?;
     p += outer.1;
     for tag in [0x0A, 0x02, 0x30] {
         if out.get(p) != Some(&tag) {
@@ -423,20 +437,20 @@ fn strip_server_security(pdu: &[u8]) -> io::Result<(Vec<u8>, ServerKey)> {
         return Err(bad("no Connect-Response userData"));
     }
     let user = ber_len(&out, p + 1)?;
-    set_ber_len(&mut out, p + 1, user.0 - shrink)?;
+    set_ber_len(&mut out, p + 1, user.0.checked_sub(shrink).ok_or_else(|| bad("bad userData length"))?)?;
     // PER: the connectPDU length right after the T.124 key (00 05 00 14 7C 00 01).
     // xrdp writes a fixed 0x2A there, which IronRDP ignores; shrink it only
     // when it really covered the rest of the PDU.
     let ccr = p + 1 + user.1 + 7;
     let connect_pdu = per_len(&out, ccr)?;
     if ccr + connect_pdu.1 + connect_pdu.0 == out.len() + shrink {
-        set_per_len(&mut out, ccr, connect_pdu.0 - shrink, connect_pdu.1)?;
+        set_per_len(&mut out, ccr, connect_pdu.0.checked_sub(shrink).ok_or_else(|| bad("bad connectPDU length"))?, connect_pdu.1)?;
     }
     let gcc = per_len(&out, gcc_len_at)?;
     if gcc.1 != gcc_len_n {
         return Err(bad("bad GCC user data length"));
     }
-    set_per_len(&mut out, gcc_len_at, gcc.0 - shrink, gcc.1)?;
+    set_per_len(&mut out, gcc_len_at, gcc.0.checked_sub(shrink).ok_or_else(|| bad("bad GCC length"))?, gcc.1)?;
     Ok((out, server))
 }
 
@@ -472,12 +486,12 @@ fn parse_server_security(block: &[u8]) -> io::Result<ServerKey> {
 fn server_public_key(cert: &[u8]) -> io::Result<(BigUint, BigUint, usize)> {
     use ironrdp::pdu::rdp::server_license::{cert::CertificateType, ServerCertificate};
     let cert = ironrdp::pdu::decode::<ServerCertificate>(cert).map_err(|e| bad(format!("server certificate: {e}")))?;
-    match cert.certificate {
+    let (modulus, exponent, len) = match cert.certificate {
         CertificateType::Proprietary(p) => {
             // The modulus is little-endian with 8 bytes of zero padding.
             let n = &p.public_key.modulus;
             let len = n.len().checked_sub(8).filter(|&l| l > 0).ok_or_else(|| bad("bad server key length"))?;
-            Ok((BigUint::from_bytes_le(n), BigUint::from(p.public_key.public_exponent), len))
+            (BigUint::from_bytes_le(n), BigUint::from(p.public_key.public_exponent), len)
         }
         CertificateType::X509(chain) => {
             use pkcs1::der::Decode as _;
@@ -485,9 +499,17 @@ fn server_public_key(cert: &[u8]) -> io::Result<(BigUint, BigUint, usize)> {
             let key = crate::rdp::extract_pubkey(leaf).map_err(|e| bad(e.to_string()))?;
             let key = pkcs1::RsaPublicKey::from_der(&key).map_err(|e| bad(format!("server key: {e}")))?;
             let n = key.modulus.as_bytes();
-            Ok((BigUint::from_bytes_be(n), BigUint::from_bytes_be(key.public_exponent.as_bytes()), n.len()))
+            (BigUint::from_bytes_be(n), BigUint::from_bytes_be(key.public_exponent.as_bytes()), n.len())
         }
+    };
+    if modulus == BigUint::from(0u8) || exponent == BigUint::from(0u8) || len == 0 {
+        return Err(bad("invalid server RSA key"));
     }
+    #[cfg(not(test))]
+    if len < 64 {
+        return Err(bad("server RSA key is too small"));
+    }
+    Ok((modulus, exponent, len))
 }
 
 fn ber_len(b: &[u8], p: usize) -> io::Result<(usize, usize)> {
@@ -674,7 +696,9 @@ impl Session {
     fn open(&mut self, sig: &[u8; 8], data: &mut [u8], salted: bool) -> io::Result<()> {
         let count = self.decrypt.count;
         self.decrypt.apply(data);
-        if mac(&self.sign, data, salted.then_some(count)) != *sig {
+        let expected = mac(&self.sign, data, salted.then_some(count));
+        let diff = expected.iter().zip(sig.iter()).fold(0u8, |acc, (a, b)| acc | (a ^ b));
+        if diff != 0 {
             return Err(bad("a PDU from the server failed its integrity check"));
         }
         Ok(())

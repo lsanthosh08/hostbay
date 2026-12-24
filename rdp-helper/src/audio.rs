@@ -82,9 +82,10 @@ impl RdpsndClientHandler for AudioOut {
         for chunk in data.chunks_exact(2) {
             ring.push_back(i16::from_le_bytes([chunk[0], chunk[1]]));
         }
-        // Drop oldest samples if we've overrun (device stalled / not draining).
+        // Drop oldest stereo frames if we've overrun (device stalled / not draining).
         while ring.len() > MAX_SAMPLES {
-            ring.pop_front();
+            let _ = ring.pop_front();
+            let _ = ring.pop_front();
         }
     }
 
