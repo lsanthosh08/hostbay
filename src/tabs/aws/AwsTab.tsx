@@ -7,36 +7,62 @@ import { useSessions } from "../../state/sessions";
 import { Button } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
 import { Input } from "../../ui/Field";
-import { AwsIcon } from "../../ui/icons";
+import { AddIcon, AwsIcon, CloseIcon, CloneIcon, RefreshIcon, TerminalIcon } from "../../ui/icons";
 import { Spinner } from "../../ui/kit";
 import { usePrompt } from "../../ui/prompt";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { Select } from "../../ui/Select";
+import { StatusDot } from "../../ui/StatusDot";
 import { useToast } from "../../ui/toast";
 import { useHostManager } from "../../components/HostManager";
 import { ProfilesDialog } from "./ProfilesDialog";
 import { SecretsView } from "./SecretsView";
-import { databaseDraft, instanceActions, instanceDraft, matches, missingClusterEndpoints, rescope, signInNeeded } from "./aws";
+import {
+  awsTabTitle,
+  databaseDraft,
+  instanceActions,
+  instanceDraft,
+  matches,
+  missingClusterEndpoints,
+  rescope,
+  shortArnLabel,
+  signInNeeded,
+  stateTone,
+} from "./aws";
 
 const CLI_INSTALL = "https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html";
 const PLUGIN_INSTALL = "https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html";
 
 const ACTION_LABEL = { start: "aws.start", stop: "aws.stop", reboot: "aws.reboot" } as const;
+const KIND_LABEL = { sso: "aws.kindSso", keys: "aws.kindKeys", other: "aws.kindOther" } as const;
 
-const th = "text-left font-medium px-3 py-2 opacity-70";
-const td = "px-3 py-2 border-t border-line align-top";
+const th = "text-left text-xs font-medium uppercase tracking-wide px-3 py-2.5 text-muted bg-raised/60 sticky top-0 z-10 border-b border-line";
+const td = "px-3 py-2.5 border-b border-line/70 align-top";
+
+function StateBadge({ state }: { state: string }) {
+  const tone = stateTone(state);
+  const dot = tone === "success" ? "bg-success" : tone === "warning" ? "bg-warning animate-pulse" : "bg-muted/50";
+  const pill =
+    tone === "success"
+      ? "bg-success/10 text-success border-success/25"
+      : tone === "warning"
+        ? "bg-warning/10 text-warning border-warning/25"
+        : "bg-raised text-muted border-line";
+  return (
+    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium border capitalize whitespace-nowrap ${pill}`}>
+      <span className={`size-1.5 rounded-full ${dot}`} aria-hidden />
+      {state}
+    </span>
+  );
+}
 
 /**
- * The AWS tab: the profiles in this computer's AWS config, and for one
- * profile and region its account, EC2 instances and RDS databases. An
- * instance opens an SSM shell, and starts, stops or reboots after a
- * confirmation naming the account, region and instance. Credentials stay
- * in Go; the backend holds no session, so every call names the profile
- * and region. Nothing calls AWS until the user clicks Connect; choosing
- * another profile or region disconnects.
+ * An AWS tab: each open AWS tab keeps its own profile, region, and resource
+ * view so multiple accounts or regions can stay open side-by-side. Credentials
+ * stay in Go; nothing calls AWS until the user clicks Connect.
  */
-export function AwsTab({ visible = true }: { visible?: boolean }) {
-  const { openAwsTerm } = useSessions();
+export function AwsTab({ sessionId, visible = true }: { sessionId?: string; visible?: boolean }) {
+  const { openAws, openAwsTerm, renameSession } = useSessions();
   const { newHostFrom } = useHostManager();
   const { confirm } = usePrompt();
   const { push } = useToast();
@@ -55,9 +81,14 @@ export function AwsTab({ visible = true }: { visible?: boolean }) {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState("");
   const [managing, setManaging] = useState(false);
-  // Bumped per load; an answer that is no longer the latest is dropped, so
-  // a slow list for the profile or region just left never replaces this one.
   const seq = useRef(0);
+
+  // Reflect the tab's profile and region in the tab bar so multiple AWS tabs
+  // are easy to tell apart.
+  useEffect(() => {
+    if (!sessionId) return;
+    renameSession(sessionId, awsTabTitle(scope, t("aws.title")));
+  }, [sessionId, scope, renameSession]);
 
   // Reads only the files on this computer: no AWS call until Connect.
   useEffect(() => {
@@ -66,7 +97,6 @@ export function AwsTab({ visible = true }: { visible?: boolean }) {
     loadProfiles("");
   }, []);
 
-  // Keeps the chosen profile when it is still there, else picks the first.
   const loadProfiles = (keep: string) =>
     api.awsProfiles().then(
       (ps) => {
@@ -81,9 +111,7 @@ export function AwsTab({ visible = true }: { visible?: boolean }) {
       }
     );
 
-  // Disconnected (a new profile or region, or Disconnect): drop the old
-  // rows, account and error, and any answer still on its way, so no action
-  // or confirm mixes two scopes.
+  // Disconnected: clear rows, account, error, and cancel any in-flight load.
   useEffect(() => {
     if (connected) return;
     seq.current++;
@@ -94,7 +122,13 @@ export function AwsTab({ visible = true }: { visible?: boolean }) {
     setDatabases([]);
     setSecrets([]);
   }, [profile, region, connected]);
+
   const pick = (p: AwsProfile) => scopeTo({ type: "profile", profile: p.name, region: p.region || "us-east-1" });
+
+  const pickAndConnect = (p: AwsProfile) => {
+    pick(p);
+    scopeTo({ type: "connect" });
+  };
 
   const load = useCallback(async () => {
     if (!connected || !profile || !region) return;
@@ -127,14 +161,19 @@ export function AwsTab({ visible = true }: { visible?: boolean }) {
     }
   }, [profile, region, view, connected]);
 
-  // Loads only while connected: on Connect, and on a view change after it.
   useEffect(() => {
     load();
   }, [load]);
-  // act awaits AWS; by then the user may have picked another profile or
-  // region, and the reload must be that one's, not the one act closed over.
+
   const latestLoad = useRef(load);
   latestLoad.current = load;
+
+  const copyValue = (label: string, value: string) => {
+    navigator.clipboard.writeText(value).then(
+      () => push("success", t("aws.copied", { label })),
+      () => {}
+    );
+  };
 
   const signIn = error ? signInNeeded(error) : "";
   const noClusterEndpoint = view === "rds" ? missingClusterEndpoints(databases) : "";
@@ -168,8 +207,6 @@ export function AwsTab({ visible = true }: { visible?: boolean }) {
     <ProfilesDialog
       profiles={profiles ?? []}
       onChanged={(name) => {
-        // The connected profile may now reach another account: connect
-        // again so the account every confirm names is read afresh.
         if (name === profile) scopeTo({ type: "disconnect" });
         loadProfiles(profile);
       }}
@@ -203,103 +240,248 @@ export function AwsTab({ visible = true }: { visible?: boolean }) {
   const all = { ec2: instances.length, rds: databases.length, secrets: secrets.length };
   const shown = { ec2: shownInstances.length, rds: shownDatabases.length, secrets: shownSecrets.length };
 
+  const runningCount = instances.filter((i) => i.state === "running").length;
+  const stoppedCount = instances.filter((i) => i.state === "stopped").length;
+  const otherCount = instances.length - runningCount - stoppedCount;
+
+  const viewLabel = (label: string, count: number) =>
+    connected && count > 0 ? `${label} (${count})` : label;
+
   return (
     <div className="flex flex-col flex-1 h-full min-h-0">
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-line">
-        <Select
-          aria-label={t("aws.profile")}
-          value={profile}
-          onChange={(e) => {
-            const p = profiles?.find((x) => x.name === e.target.value);
-            if (p) pick(p);
-          }}
-        >
-          {(profiles ?? []).map((p) => (
-            <option key={p.name} value={p.name}>
-              {p.name}
-            </option>
-          ))}
-        </Select>
-        <Select aria-label={t("aws.region")} value={region} onChange={(e) => scopeTo({ type: "region", region: e.target.value })}>
-          {regionChoices.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </Select>
-        <Button size="sm" variant="ghost" onClick={() => setManaging(true)}>
-          {t("aws.profiles")}
-        </Button>
-        <SegmentedControl
-          label={t("aws.resources")}
-          value={view}
-          onChange={setView}
-          options={[
-            { value: "ec2", label: t("aws.ec2") },
-            { value: "rds", label: t("aws.rds") },
-            { value: "secrets", label: t("aws.secrets") },
-          ]}
-        />
-        <Input placeholder={t("aws.filter")} aria-label={t("aws.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} className="w-40" />
-        {connected ? (
-          <>
-            <Button size="sm" onClick={() => load()} disabled={loading}>
-              {t("aws.refresh")}
+      {/* Header bar: AWS identity, profile/region pickers, connect & new-tab */}
+      <div className="flex flex-col gap-2 px-4 py-3 border-b border-line bg-raised/30">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 mr-1">
+            <AwsIcon className="size-5 shrink-0" aria-hidden />
+            <span className="font-semibold text-sm">{t("aws.title")}</span>
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted px-2 py-0.5 rounded-full border border-line bg-field/60">
+              <StatusDot status={loading ? "connecting" : error ? "error" : connected ? "live" : undefined} />
+              {connected ? t("aws.statusConnected") : t("aws.statusDisconnected")}
+            </span>
+          </div>
+          {identity && (
+            <button
+              type="button"
+              title={identity.arn}
+              onClick={() => copyValue(t("aws.title"), identity.account)}
+              className="text-xs font-mono text-muted hover:text-fg px-2 py-0.5 rounded-control border border-line bg-field/40 allow-select transition-colors"
+            >
+              {identity.account} · {shortArnLabel(identity.arn)}
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-1.5">
+            <Button size="sm" variant="ghost" onClick={() => setManaging(true)}>
+              {t("aws.profiles")}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => scopeTo({ type: "disconnect" })}>
-              {t("aws.disconnect")}
+            <Button size="sm" variant="ghost" icon={AddIcon} onClick={openAws} title={t("aws.newTab")}>
+              {t("aws.newTab")}
             </Button>
-          </>
-        ) : (
-          <Button size="sm" variant="primary" onClick={() => scopeTo({ type: "connect" })} disabled={!profile || !region}>
-            {t("aws.connect")}
-          </Button>
-        )}
-        {identity && (
-          <span className="text-xs text-muted ml-auto allow-select break-all">{t("aws.account", { account: identity.account, arn: identity.arn })}</span>
-        )}
-      </div>
-      <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-2 px-3 text-xs min-h-6">
-        {loading && <Spinner />}
-        {error && <span className="text-danger allow-select break-words">{error.message}</span>}
-        {error?.details?.expiresAt && <span className="text-muted">{t("aws.expiredAt", { time: new Date(error.details.expiresAt).toLocaleString() })}</span>}
-        {signIn && (
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={!tools.cli}
-            onClick={() => openAwsTerm(t("aws.signInTab", { profile: signIn }), { kind: "aws", action: "login", profile })}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            aria-label={t("aws.profile")}
+            value={profile}
+            className="min-w-40"
+            onChange={(e) => {
+              const p = profiles?.find((x) => x.name === e.target.value);
+              if (p) pick(p);
+            }}
           >
-            {t("aws.signIn")}
-          </Button>
-        )}
-        {!regions.checked && <span className="text-muted">{t("aws.regionsUnchecked")}</span>}
-        {noClusterEndpoint && <span className="text-warning">{t("aws.noClusterEndpoint", { names: noClusterEndpoint })}</span>}
-        {!tools.cli && (
-          <span className="text-warning">
-            {t("aws.cliMissing")}{" "}
-            <button className="underline" onClick={() => Browser.OpenURL(CLI_INSTALL)}>
-              {t("aws.install")}
-            </button>
-          </span>
-        )}
-        {tools.cli && !tools.plugin && view === "ec2" && (
-          <span className="text-warning">
-            {t("aws.pluginMissing")}{" "}
-            <button className="underline" onClick={() => Browser.OpenURL(PLUGIN_INSTALL)}>
-              {t("aws.install")}
-            </button>
-          </span>
-        )}
+            {(profiles ?? []).map((p) => (
+              <option key={p.name} value={p.name}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+          <Select
+            aria-label={t("aws.region")}
+            value={region}
+            className="min-w-36 font-mono text-xs"
+            onChange={(e) => scopeTo({ type: "region", region: e.target.value })}
+          >
+            {regionChoices.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </Select>
+          {connected ? (
+            <>
+              <Button size="sm" icon={RefreshIcon} onClick={() => load()} disabled={loading}>
+                {t("aws.refresh")}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => scopeTo({ type: "disconnect" })}>
+                {t("aws.disconnect")}
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" variant="primary" onClick={() => scopeTo({ type: "connect" })} disabled={!profile || !region}>
+              {t("aws.connect")}
+            </Button>
+          )}
+          {connected && (
+            <>
+              <div className="w-px h-5 bg-line mx-1 hidden sm:block" aria-hidden />
+              <SegmentedControl
+                label={t("aws.resources")}
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: "ec2", label: viewLabel(t("aws.ec2"), instances.length) },
+                  { value: "rds", label: viewLabel(t("aws.rds"), databases.length) },
+                  { value: "secrets", label: viewLabel(t("aws.secrets"), secrets.length) },
+                ]}
+              />
+              <div className="relative flex items-center ml-auto">
+                <Input
+                  placeholder={view === "secrets" ? t("aws.searchSecrets") : t("aws.filter")}
+                  aria-label={t("aws.filter")}
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  className="w-48 pr-7"
+                />
+                {filter && (
+                  <button
+                    type="button"
+                    aria-label={t("aws.clearFilter")}
+                    onClick={() => setFilter("")}
+                    className="absolute right-2 text-muted hover:text-fg"
+                  >
+                    <CloseIcon className="size-3.5" aria-hidden />
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </div>
+
+      {/* Status & warning banners */}
+      {(loading || error || signIn || !regions.checked || noClusterEndpoint || !tools.cli || (tools.cli && !tools.plugin && view === "ec2")) && (
+        <div role="status" aria-live="polite" className="flex flex-col gap-1.5 px-4 py-2 border-b border-line/70 text-xs">
+          {loading && (
+            <div className="flex items-center gap-2 text-muted">
+              <Spinner />
+              <span>{t("status.connecting")}</span>
+            </div>
+          )}
+          {error && (
+            <div className="flex flex-wrap items-center gap-2 rounded-control border border-danger/30 bg-danger/10 px-3 py-2">
+              <span className="text-danger allow-select break-words flex-1">{error.message}</span>
+              {error.details?.expiresAt && (
+                <span className="text-muted">{t("aws.expiredAt", { time: new Date(error.details.expiresAt).toLocaleString() })}</span>
+              )}
+              {signIn && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={!tools.cli}
+                  onClick={() => openAwsTerm(t("aws.signInTab", { profile: signIn }), { kind: "aws", action: "login", profile })}
+                >
+                  {t("aws.signIn")}
+                </Button>
+              )}
+            </div>
+          )}
+          {!regions.checked && <span className="text-muted">{t("aws.regionsUnchecked")}</span>}
+          {noClusterEndpoint && (
+            <div className="rounded-control border border-warning/30 bg-warning/10 px-3 py-1.5 text-warning">
+              {t("aws.noClusterEndpoint", { names: noClusterEndpoint })}
+            </div>
+          )}
+          {!tools.cli && (
+            <div className="rounded-control border border-warning/30 bg-warning/10 px-3 py-1.5 text-warning">
+              {t("aws.cliMissing")}{" "}
+              <button className="underline font-medium" onClick={() => Browser.OpenURL(CLI_INSTALL)}>
+                {t("aws.install")}
+              </button>
+            </div>
+          )}
+          {tools.cli && !tools.plugin && view === "ec2" && (
+            <div className="rounded-control border border-warning/30 bg-warning/10 px-3 py-1.5 text-warning">
+              {t("aws.pluginMissing")}{" "}
+              <button className="underline font-medium" onClick={() => Browser.OpenURL(PLUGIN_INSTALL)}>
+                {t("aws.install")}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Main body */}
       <div className="flex-1 min-h-0 overflow-auto">
-        {!connected && profiles && <EmptyState icon={AwsIcon}>{t("aws.notConnected")}</EmptyState>}
+        {/* Friendly profile picker grid before connecting */}
+        {!connected && profiles && (
+          <div className="max-w-4xl mx-auto px-6 py-8 flex flex-col gap-5">
+            <div className="flex items-start gap-3">
+              <AwsIcon className="size-9 shrink-0 mt-0.5" aria-hidden />
+              <div>
+                <h2 className="text-base font-semibold">{t("aws.chooseProfileTitle")}</h2>
+                <p className="text-sm text-muted mt-0.5">{t("aws.notConnected")}</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {profiles.map((p) => {
+                const selected = p.name === profile;
+                return (
+                  <div
+                    key={p.name}
+                    className={`rounded-card border p-3.5 flex flex-col gap-3 transition-colors ${
+                      selected ? "border-primary bg-primary/5" : "border-line bg-field/40 hover:bg-hover/50"
+                    }`}
+                  >
+                    <button type="button" onClick={() => pick(p)} className="text-left flex flex-col gap-1.5 min-w-0">
+                      <span className="font-medium text-sm truncate allow-select">{p.name}</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border border-line bg-raised text-muted">
+                          {t(KIND_LABEL[p.kind as keyof typeof KIND_LABEL] ?? "aws.kindOther")}
+                        </span>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono text-muted border border-line">
+                          {p.region || "us-east-1"}
+                        </span>
+                      </div>
+                    </button>
+                    <Button size="sm" variant={selected ? "primary" : "default"} onClick={() => pickAndConnect(p)}>
+                      {t("aws.connectProfile")}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {connected && !error && !loading && view === "ec2" && instances.length === 0 && <EmptyState>{t("aws.noInstances", { region })}</EmptyState>}
         {connected && !error && !loading && view === "rds" && databases.length === 0 && <EmptyState>{t("aws.noDatabases", { region })}</EmptyState>}
         {connected && !error && !loading && view === "secrets" && secrets.length === 0 && <EmptyState>{t("aws.noSecrets", { region })}</EmptyState>}
         {filter.trim() && all[view] > 0 && shown[view] === 0 && (
-          <p className="text-sm text-muted p-4">{t("aws.noMatch")}</p>
+          <p className="text-sm text-muted p-6">{t("aws.noMatch")}</p>
         )}
+
+        {/* EC2 Summary strip + table */}
+        {connected && view === "ec2" && instances.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-line/60 text-xs text-muted">
+            <span className="px-2 py-0.5 rounded-full border border-line bg-field/40 font-medium text-fg">{t("aws.totalCount", { n: instances.length })}</span>
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-success/25 bg-success/10 text-success">
+              <span className="size-1.5 rounded-full bg-success" aria-hidden />
+              {t("aws.runningCount", { n: runningCount })}
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-line bg-raised">
+              <span className="size-1.5 rounded-full bg-muted/50" aria-hidden />
+              {t("aws.stoppedCount", { n: stoppedCount })}
+            </span>
+            {otherCount > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-warning/25 bg-warning/10 text-warning">
+                <span className="size-1.5 rounded-full bg-warning" aria-hidden />
+                {t("aws.otherCount", { n: otherCount })}
+              </span>
+            )}
+          </div>
+        )}
+
         {view === "ec2" && shownInstances.length > 0 && (
           <table className="w-full text-sm">
             <thead>
@@ -314,26 +496,67 @@ export function AwsTab({ visible = true }: { visible?: boolean }) {
             </thead>
             <tbody>
               {shownInstances.map((i) => (
-                <tr key={i.id}>
+                <tr key={i.id} className="hover:bg-hover/40 transition-colors">
                   <td className={`${td} allow-select break-all`}>
-                    {i.name || i.id}
-                    {i.name && <div className="text-xs text-muted font-mono">{i.id}</div>}
+                    <div className="font-medium">{i.name || i.id}</div>
+                    <div className="flex items-center gap-1 mt-0.5">
+                      <span className="text-xs text-muted font-mono">{i.id}</span>
+                      <button
+                        type="button"
+                        aria-label={t("aws.copyItem", { label: i.id })}
+                        title={t("aws.copyItem", { label: i.id })}
+                        onClick={() => copyValue(i.id, i.id)}
+                        className="text-muted hover:text-fg p-0.5 rounded"
+                      >
+                        <CloneIcon className="size-3" aria-hidden />
+                      </button>
+                    </div>
                   </td>
-                  <td className={td}>{i.state}</td>
-                  <td className={td}>{i.type}</td>
-                  <td className={`${td} font-mono allow-select`}>
-                    {i.publicIp && <div>{i.publicIp}</div>}
-                    {i.privateIp && <div className="text-muted">{i.privateIp}</div>}
-                  </td>
-                  <td className={td}>{i.keyName}</td>
                   <td className={td}>
-                    <div className="flex flex-wrap gap-1">
+                    <StateBadge state={i.state} />
+                  </td>
+                  <td className={`${td} font-mono text-xs`}>{i.type}</td>
+                  <td className={`${td} font-mono text-xs allow-select`}>
+                    {i.publicIp && (
+                      <div className="flex items-center gap-1">
+                        <span>{i.publicIp}</span>
+                        <button
+                          type="button"
+                          aria-label={t("aws.copyItem", { label: i.publicIp })}
+                          title={t("aws.copyItem", { label: i.publicIp })}
+                          onClick={() => copyValue(i.publicIp, i.publicIp)}
+                          className="text-muted hover:text-fg p-0.5 rounded"
+                        >
+                          <CloneIcon className="size-3" aria-hidden />
+                        </button>
+                      </div>
+                    )}
+                    {i.privateIp && (
+                      <div className="flex items-center gap-1 text-muted mt-0.5">
+                        <span>{i.privateIp}</span>
+                        <button
+                          type="button"
+                          aria-label={t("aws.copyItem", { label: i.privateIp })}
+                          title={t("aws.copyItem", { label: i.privateIp })}
+                          onClick={() => copyValue(i.privateIp, i.privateIp)}
+                          className="text-muted hover:text-fg p-0.5 rounded"
+                        >
+                          <CloneIcon className="size-3" aria-hidden />
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                  <td className={`${td} text-xs text-muted`}>{i.keyName || "—"}</td>
+                  <td className={td}>
+                    <div className="flex flex-wrap gap-1.5">
                       {busy === i.id && <Spinner />}
                       {instanceActions(i.state).map((a) =>
                         a === "shell" ? (
                           <Button
                             key={a}
                             size="sm"
+                            variant="primary"
+                            icon={TerminalIcon}
                             disabled={!tools.cli || !!busy}
                             onClick={() =>
                               openAwsTerm(t("aws.shellTab", { name: i.name || i.id }), { kind: "aws", action: "shell", profile, region, instanceId: i.id })
@@ -342,7 +565,7 @@ export function AwsTab({ visible = true }: { visible?: boolean }) {
                             {t("aws.shell")}
                           </Button>
                         ) : (
-                          <Button key={a} size="sm" variant={a === "start" ? "default" : "ghost"} disabled={!!busy} onClick={() => act(i, a)}>
+                          <Button key={a} size="sm" variant={a === "start" ? "primary" : "ghost"} disabled={!!busy} onClick={() => act(i, a)}>
                             {t(ACTION_LABEL[a])}
                           </Button>
                         )
@@ -357,6 +580,7 @@ export function AwsTab({ visible = true }: { visible?: boolean }) {
             </tbody>
           </table>
         )}
+
         {view === "rds" && shownDatabases.length > 0 && (
           <table className="w-full text-sm">
             <thead>
@@ -372,16 +596,40 @@ export function AwsTab({ visible = true }: { visible?: boolean }) {
             <tbody>
               {shownDatabases.map((d) => {
                 const draft = databaseDraft(d);
+                const endpoint = d.address ? `${d.address}:${d.port}` : "";
                 return (
-                  <tr key={d.id}>
-                    <td className={`${td} allow-select break-all`}>{d.id}</td>
-                    <td className={td}>{d.engine}</td>
-                    <td className={td}>{d.status}</td>
-                    <td className={`${td} font-mono allow-select break-all`}>{d.address && `${d.address}:${d.port}`}</td>
-                    <td className={td}>{d.user}</td>
+                  <tr key={d.id} className="hover:bg-hover/40 transition-colors">
+                    <td className={`${td} font-medium allow-select break-all`}>{d.id}</td>
+                    <td className={td}>
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-mono border border-line bg-raised text-muted">
+                        {d.engine}
+                      </span>
+                    </td>
+                    <td className={td}>
+                      <StateBadge state={d.status} />
+                    </td>
+                    <td className={`${td} font-mono text-xs allow-select break-all`}>
+                      {endpoint ? (
+                        <div className="flex items-center gap-1">
+                          <span>{endpoint}</span>
+                          <button
+                            type="button"
+                            aria-label={t("aws.copyItem", { label: endpoint })}
+                            title={t("aws.copyItem", { label: endpoint })}
+                            onClick={() => copyValue(endpoint, endpoint)}
+                            className="text-muted hover:text-fg p-0.5 rounded shrink-0"
+                          >
+                            <CloneIcon className="size-3" aria-hidden />
+                          </button>
+                        </div>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className={`${td} text-xs text-muted`}>{d.user || "—"}</td>
                     <td className={td}>
                       {draft && (
-                        <Button size="sm" variant="ghost" onClick={() => newHostFrom(draft)}>
+                        <Button size="sm" variant="default" onClick={() => newHostFrom(draft)}>
                           {t("aws.saveDb")}
                         </Button>
                       )}
@@ -392,6 +640,7 @@ export function AwsTab({ visible = true }: { visible?: boolean }) {
             </tbody>
           </table>
         )}
+
         {connected && view === "secrets" && identity && (
           <SecretsView
             secrets={shownSecrets}

@@ -136,3 +136,18 @@ describe("rescope", () => {
     expect(rescope(on, { type: "disconnect" })).toEqual(off);
   });
 });
+
+describe("aws UI helpers", () => {
+  it("formats tab titles per scope", async () => {
+    const { awsTabTitle, shortArnLabel, stateTone } = await import("./aws");
+    expect(awsTabTitle({ profile: "", region: "", connected: false })).toBe("AWS");
+    expect(awsTabTitle({ profile: "prod", region: "us-east-1", connected: false })).toBe("AWS · prod");
+    expect(awsTabTitle({ profile: "prod", region: "us-east-1", connected: true })).toBe("prod (us-east-1)");
+    expect(shortArnLabel("arn:aws:sts::123456789012:assumed-role/Admin/alice")).toBe("Admin/alice");
+    expect(shortArnLabel("arn:aws:iam::123456789012:root")).toBe("root");
+    expect(stateTone("running")).toBe("success");
+    expect(stateTone("available")).toBe("success");
+    expect(stateTone("pending")).toBe("warning");
+    expect(stateTone("stopped")).toBe("muted");
+  });
+});

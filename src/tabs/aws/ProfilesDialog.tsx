@@ -206,20 +206,30 @@ export function ProfilesDialog({ profiles, onChanged, onSignedOut, onClose }: {
       }
     >
       {profiles.length === 0 ? (
-        <p className="text-sm text-muted">{t("aws.noProfiles")}</p>
+        <p className="text-sm text-muted py-4">{t("aws.noProfiles")}</p>
       ) : (
-        <ul className="flex flex-col divide-y divide-line">
+        <ul className="flex flex-col gap-2">
           {profiles.map((p) => (
-            <li key={p.name} className="flex items-center gap-2 py-2">
-              <span className="flex-1 min-w-0 truncate allow-select">{p.name}</span>
-              <span className="text-xs text-muted">{t(KIND_LABEL[p.kind as keyof typeof KIND_LABEL] ?? "aws.kindOther")}</span>
-              <span className="text-xs text-muted w-28 truncate">{p.region}</span>
-              <Button size="sm" variant="ghost" onClick={() => edit(p.name)}>
-                {t("aws.edit")}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => remove(p)}>
-                {t("aws.delete")}
-              </Button>
+            <li key={p.name} className="flex items-center gap-3 px-3 py-2.5 rounded-card border border-line bg-field/40">
+              <div className="flex-1 min-w-0">
+                <div className="font-medium text-sm truncate allow-select">{p.name}</div>
+                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border border-line bg-raised text-muted">
+                    {t(KIND_LABEL[p.kind as keyof typeof KIND_LABEL] ?? "aws.kindOther")}
+                  </span>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono text-muted border border-line">
+                    {p.region || t("aws.noRegion")}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <Button size="sm" variant="ghost" onClick={() => edit(p.name)}>
+                  {t("aws.edit")}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => remove(p)}>
+                  {t("aws.delete")}
+                </Button>
+              </div>
             </li>
           ))}
         </ul>

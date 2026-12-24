@@ -83,7 +83,6 @@ export {
   ScreenShare as VncIcon,
   MonitorCog as SpiceIcon,
   Cloud as WebDavIcon,
-  CloudCog as AwsIcon,
   Bell as NotificationsIcon,
   ShieldAlert as ApprovalIcon,
   Minus as ZoomOutIcon,
@@ -93,3 +92,4 @@ export {
   Rows2 as SplitDownIcon,
   LayoutGrid as WorkspaceIcon,
 } from "lucide-react";
+export { AwsIcon } from "./AwsIcon";

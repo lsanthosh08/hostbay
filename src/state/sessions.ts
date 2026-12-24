@@ -238,7 +238,9 @@ export type SessionsAction =
   | { type: "unsplit"; sessionId: string }
   | { type: "resize"; layoutId: string; path: number[]; index: number; delta: number }
   // Open sessions laid out as one tab: a saved workspace opening.
-  | { type: "layout"; tree: Pane; name?: string };
+  | { type: "layout"; tree: Pane; name?: string }
+  // Updates a stand-in tab's displayed title (e.g. an AWS tab showing profile/region).
+  | { type: "rename"; sessionId: string; alias: string };
 
 // Field by field; an absent field equals one set to undefined.
 const same = (a: Connection, b: Connection) =>
@@ -361,6 +363,8 @@ function reduce(s: SessionsState, a: SessionsAction): SessionsState {
       const id = `panes-${crypto.randomUUID()}`;
       return { ...s, activeId: panes[0], layouts: [...without(s.layouts, panes), { id, tree: a.tree, focus: panes[0], name: a.name }] };
     }
+    case "rename":
+      return edit(s, a.sessionId, (c) => (c.host.alias === a.alias ? c : { ...c, host: { ...c.host, alias: a.alias } }));
   }
 }
 
@@ -381,8 +385,10 @@ export type Sessions = SessionsState & {
   openFiles: () => void;
   /** Opens the Containers tab for an engine on this computer, or focuses it. */
   openContainers: () => Promise<void>;
-  /** Opens the AWS tab, or focuses it. */
+  /** Opens a new AWS tab so multiple profiles or regions can stay open side-by-side. */
   openAws: () => void;
+  /** Updates a stand-in tab's label (e.g. an AWS tab showing profile and region). */
+  renameSession: (sessionId: string, alias: string) => void;
   /** Opens a terminal tab running the aws program: an SSM shell or an SSO sign-in. */
   openAwsTerm: (name: string, term: Extract<LocalTerm, { kind: "aws" }>) => void;
   /** Opens a terminal tab on a container of a session's engine: a shell, or

@@ -35,12 +35,16 @@ export function SecretsView({ secrets, profile, region, account, visible, onChan
   const [busy, setBusy] = useState("");
   const [editing, setEditing] = useState<Editing | null>(null);
 
-  // A Reveal still on its way when the tab is hidden is dropped, so the
-  // value never lands in a hidden tab.
-  const live = useRef(visible);
-  live.current = visible;
+  // Bumped whenever visibility changes or the tab hides; a Reveal still in
+  // flight from an earlier visible generation is dropped even if the user
+  // toggles away and right back.
+  const visSeq = useRef(0);
   useEffect(() => {
-    if (!visible) setShown({});
+    visSeq.current++;
+    if (!visible) {
+      setShown({});
+      setEditing(null);
+    }
   }, [visible]);
 
   const run = async (id: string, f: () => Promise<void>) => {
@@ -56,8 +60,9 @@ export function SecretsView({ secrets, profile, region, account, visible, onChan
 
   const reveal = (s: AwsSecret) =>
     run(s.name, async () => {
+      const gen = visSeq.current;
       const v = await api.awsSecretValue(profile, region, s.arn || s.name);
-      if (!live.current) return;
+      if (gen !== visSeq.current) return;
       setShown((m) => ({ ...m, [s.name]: v.binary ? t("aws.secretBinary") : v.text }));
     });
   const hide = (name: string) =>

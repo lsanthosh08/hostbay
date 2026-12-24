@@ -103,13 +103,13 @@ export function SessionsProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // The AWS tab: profiles from this computer's AWS config, with a stand-in
-  // host. The backend holds nothing for it, so closing it releases nothing.
+  // Each AWS tab holds its own profile, region and resource view so several
+  // accounts or regions can stay open side-by-side.
   const openAws = () => {
-    const existing = sessionsRef.current.find((c) => c.aws);
-    if (existing) return dispatch({ type: "activate", sessionId: existing.sessionId });
+    const count = sessionsRef.current.filter((c) => c.aws).length;
     const sessionId = crypto.randomUUID();
-    const host: Host = { id: sessionId, alias: t("aws.title"), hostname: "", port: 0, user: "", identityFile: "", tags: [] };
+    const alias = count === 0 ? t("aws.title") : `${t("aws.title")} ${count + 1}`;
+    const host: Host = { id: sessionId, alias, hostname: "", port: 0, user: "", identityFile: "", tags: [] };
     open({ sessionId, host, sshless: true, aws: true });
   };
 
@@ -368,6 +368,7 @@ export function SessionsProvider({ children }: { children: ReactNode }) {
       openFiles,
       openContainers,
       openAws,
+      renameSession: (sessionId, alias) => dispatch({ type: "rename", sessionId, alias }),
       openAwsTerm: openLocalTerm,
       openContainerTerm,
       openPodTerm,

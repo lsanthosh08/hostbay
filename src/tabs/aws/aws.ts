@@ -80,3 +80,29 @@ export function rescope(s: AwsScope, e: AwsScopeEvent): AwsScope {
       return { ...s, connected: false };
   }
 }
+
+/** Friendly tab title for an AWS tab, so multiple open tabs stay easy to tell apart. */
+export function awsTabTitle(scope: AwsScope, fallback = "AWS"): string {
+  if (!scope.profile) return fallback;
+  if (scope.connected && scope.region) return `${scope.profile} (${scope.region})`;
+  return `${fallback} · ${scope.profile}`;
+}
+
+/** Extracts a concise principal label from an IAM/STS ARN for display. */
+export function shortArnLabel(arn: string): string {
+  const parts = arn.split(":");
+  const resource = parts.slice(5).join(":");
+  if (!resource) return arn;
+  const segments = resource.split("/");
+  return segments.length > 1 ? segments.slice(1).join("/") : resource;
+}
+
+/** Visual tone for an EC2 or RDS state badge. */
+export function stateTone(state: string): "success" | "warning" | "muted" {
+  const s = state.toLowerCase();
+  if (s === "running" || s === "available") return "success";
+  if (s === "pending" || s === "stopping" || s === "shutting-down" || s === "rebooting" || s === "starting" || s === "modifying" || s === "backing-up") {
+    return "warning";
+  }
+  return "muted";
+}
