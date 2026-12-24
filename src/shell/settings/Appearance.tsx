@@ -71,6 +71,10 @@ export function Appearance() {
 
   const importFile = async (file: File) => {
     setNote("");
+    if (file.size > 1 << 20) {
+      setError(t("appearance.custom.bad"));
+      return;
+    }
     try {
       const { colors, missing } = parseItermColors(await file.text(), current());
       addCustom(file.name.replace(/\.itermcolors$/i, "").slice(0, 100) || t("appearance.custom.defaultName", { n: custom.length + 1 }), colors);

@@ -6,6 +6,8 @@ name: CI
 # vets and tests the Go code and the Rust RDP helper on all three OSes. A
 # Linux job runs the Docker integration tests and reports the binary size.
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
