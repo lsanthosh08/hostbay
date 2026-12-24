@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"golang.zx2c4.com/wireguard/tun"
@@ -39,6 +40,15 @@ func (m *Manager) wireGuard(h string, w *netd.WireGuard, up func(string, []strin
 		return netd.Msg{}, refused("WireGuard: " + err.Error())
 	}
 	name, err := dev.Name()
+	if err == nil {
+		for _, p := range e.Addresses() {
+			a := p.Addr()
+			if a.Is4In6() || a.Zone() != "" || !a.IsGlobalUnicast() {
+				err = errors.New("WireGuard address cannot be assigned to a tunnel interface: " + p.String())
+				break
+			}
+		}
+	}
 	if err == nil {
 		err = m.setAddrs(dev.Device, name, e.Addresses())
 	}

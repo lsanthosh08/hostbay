@@ -115,12 +115,19 @@ static void finishWindow(int result) {
 // e-mail prompt. login_hint is a request, never a credential.
 - (void)webView:(WKWebView *)wv decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))handler {
 	NSURL *u = action.request.URL;
-	if (loginUser.length && action.targetFrame.isMainFrame && [u.host isEqualToString:@"login.microsoftonline.com"] &&
+	if (loginUser.length && action.targetFrame.isMainFrame &&
+	    [u.scheme.lowercaseString isEqualToString:@"https"] &&
+	    [u.host.lowercaseString isEqualToString:@"login.microsoftonline.com"] &&
 	    ![u.query containsString:@"login_hint="]) {
 		// Appended to the URL as it is: the SAML request in it is signed and
 		// deflated, and decoding then encoding its query would corrupt it.
 		NSString *hint = [loginUser stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet alphanumericCharacterSet]];
-		NSURL *hinted = [NSURL URLWithString:[u.absoluteString stringByAppendingFormat:@"&login_hint=%@", hint]];
+		NSString *raw = u.absoluteString;
+		NSRange frag = [raw rangeOfString:@"#"];
+		NSString *head = frag.location == NSNotFound ? raw : [raw substringToIndex:frag.location];
+		NSString *tail = frag.location == NSNotFound ? @"" : [raw substringFromIndex:frag.location];
+		NSString *sep = [head containsString:@"?"] ? @"&" : @"?";
+		NSURL *hinted = [NSURL URLWithString:[NSString stringWithFormat:@"%@%@login_hint=%@%@", head, sep, hint, tail]];
 		if (hinted) {
 			handler(WKNavigationActionPolicyCancel);
 			dispatch_async(dispatch_get_main_queue(), ^{ [wv loadRequest:[NSURLRequest requestWithURL:hinted]]; });
@@ -148,13 +155,22 @@ static void finishWindow(int result) {
 	}];
 }
 
+static NSString *escapeHTML(NSString *s) {
+	s = [s stringByReplacingOccurrencesOfString:@"&" withString:@"&amp;"];
+	s = [s stringByReplacingOccurrencesOfString:@"<" withString:@"&lt;"];
+	s = [s stringByReplacingOccurrencesOfString:@">" withString:@"&gt;"];
+	s = [s stringByReplacingOccurrencesOfString:@"\"" withString:@"&quot;"];
+	s = [s stringByReplacingOccurrencesOfString:@"'" withString:@"&#39;"];
+	return s;
+}
+
 // A page that fails to load would otherwise leave the window blank.
 static void loadFailed(WKWebView *wv, NSError *e) {
 	// Our own cancelled navigation (the login_hint reload) and a redirect handing over are not failures.
 	if (e.code == NSURLErrorCancelled || ([e.domain isEqualToString:@"WebKitErrorDomain"] && e.code == 102)) return;
 	NSString *msg = [NSString stringWithFormat:@"The sign-in page did not load: %@", e.localizedDescription];
 	fprintf(stderr, "%s\n", msg.UTF8String);
-	NSString *html = [NSString stringWithFormat:@"<body style='font:15px -apple-system;padding:2em'><h3>Sign-in page did not load</h3><p>%@</p><p>Close this window and try again.</p>", msg];
+	NSString *html = [NSString stringWithFormat:@"<body style='font:15px -apple-system;padding:2em'><h3>Sign-in page did not load</h3><p>%@</p><p>Close this window and try again.</p>", escapeHTML(msg)];
 	[wv loadHTMLString:html baseURL:nil];
 }
 - (void)webView:(WKWebView *)wv didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)e { loadFailed(wv, e); }
@@ -199,7 +215,8 @@ static int openWebview(struct openconnect_info *v, const char *uri, void *p) {
 static int openBrowser(struct openconnect_info *v, const char *uri, void *p) {
 	if (listGroups) return -ECANCELED;
 	NSURL *u = [NSURL URLWithString:@(uri)];
-	if (!u) return -EINVAL;
+	NSString *scheme = u.scheme.lowercaseString;
+	if (!u || (![scheme isEqualToString:@"https"] && ![scheme isEqualToString:@"http"]) || !u.host.length) return -EINVAL;
 	dispatch_async(dispatch_get_main_queue(), ^{ [[NSWorkspace sharedWorkspace] openURL:u]; });
 	return 0;
 }
@@ -208,6 +225,7 @@ static void *worker(void *arg) {
 	vpn = openconnect_vpninfo_new("AnyConnect-compatible OpenConnect VPN Agent", validate, NULL, form, progress, NULL);
 	if (!vpn) fail(@"failed", @"Cannot start OpenConnect.", nil);
 	openconnect_set_protocol(vpn, "anyconnect");
+	if (!wantedPin.length) openconnect_set_cafile(vpn, "/etc/ssl/cert.pem");
 	if (openconnect_parse_url(vpn, gateway.UTF8String)) fail(@"failed", @"The gateway is not a host name or address.", nil);
 	openconnect_set_webview_callback(vpn, openWebview);
 	openconnect_set_external_browser_callback(vpn, openBrowser);

@@ -131,8 +131,8 @@ func Build(p Profile, m Management) (string, error) {
 	if p.AWS {
 		// A SAML response signs in once: OpenVPN must not keep it to resend.
 		w("auth-nocache")
-		// OpenVPN 2.7 runs its compiled-in DNS script as root when the server
-		// pushes DNS; the app sets DNS through its own routing instead.
+		// OpenVPN 2.7 (openvpn-aws) runs its compiled-in DNS script as root
+		// when the server pushes DNS; OpenVPN 2.6 does not know this option.
 		w("dns-updown disable")
 	}
 	if err := routes(p.Routes, w); err != nil {

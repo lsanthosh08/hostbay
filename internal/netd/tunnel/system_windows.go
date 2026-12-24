@@ -60,15 +60,19 @@ func Script([]string) error {
 		return err
 	}
 	var addrs []netip.Prefix
-	if a, err := netip.ParseAddr(os.Getenv("INTERNAL_IP4_ADDRESS")); err == nil {
-		bits, err := strconv.Atoi(os.Getenv("INTERNAL_IP4_NETMASKLEN"))
-		if err != nil || bits < 1 || bits > 32 {
-			bits = 32
+	if raw4 := os.Getenv("INTERNAL_IP4_ADDRESS"); raw4 != "" {
+		a, err := netip.ParseAddr(raw4)
+		if err != nil || !a.Is4() || !a.IsGlobalUnicast() {
+			return fmt.Errorf("openconnect gave the tunnel an invalid IPv4 address: %q", raw4)
 		}
-		addrs = append(addrs, netip.PrefixFrom(a, bits))
+		addrs = append(addrs, netip.PrefixFrom(a, 32))
 	}
-	if p, err := netip.ParsePrefix(os.Getenv("INTERNAL_IP6_NETMASK")); err == nil {
-		addrs = append(addrs, p)
+	if raw6 := os.Getenv("INTERNAL_IP6_NETMASK"); raw6 != "" {
+		p, err := netip.ParsePrefix(raw6)
+		if err != nil || !p.Addr().Is6() || p.Addr().Is4In6() || p.Addr().Zone() != "" || !p.Addr().IsGlobalUnicast() {
+			return fmt.Errorf("openconnect gave the tunnel an invalid IPv6 prefix: %q", raw6)
+		}
+		addrs = append(addrs, netip.PrefixFrom(p.Addr(), 128))
 	}
 	if len(addrs) == 0 {
 		return errors.New("openconnect gave the tunnel no address")

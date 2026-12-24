@@ -157,6 +157,9 @@ func (u *Updater) Check(ctx context.Context, prerelease bool) (*Release, error) 
 		}
 		return nil, err
 	}
+	if m.Version != strings.TrimPrefix(rel.TagName, "v") {
+		return nil, fmt.Errorf("release %s manifest version %s does not match tag", rel.TagName, m.Version)
+	}
 	r := &Release{Version: m.Version, PageURL: rel.HTMLURL, Asset: a}
 	if a != nil {
 		if r.assetURL = urls[a.Name]; r.assetURL == "" {
@@ -185,6 +188,9 @@ func (u *Updater) get(ctx context.Context, url string, limit int64) ([]byte, err
 }
 
 func (u *Updater) open(ctx context.Context, url string) (*http.Response, error) {
+	if !strings.HasPrefix(url, "https://") {
+		return nil, fmt.Errorf("refusing non-HTTPS update URL: %s", url)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err

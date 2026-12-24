@@ -88,6 +88,9 @@ func manifest(version, dir string) (update.Manifest, error) {
 		if name == update.ManifestName || name == update.SignatureName {
 			continue
 		}
+		if !e.Type().IsRegular() {
+			return m, fmt.Errorf("%s is not a regular file", name)
+		}
 		goos, arch, err := platform(name, version)
 		if err != nil {
 			return m, err
@@ -116,6 +119,7 @@ func platform(name, version string) (string, string, error) {
 	if !ok {
 		return "", "", fmt.Errorf("%s is not a Hostbay %s release asset", name, version)
 	}
+	rest = strings.TrimSuffix(rest, ".tar.gz")
 	rest = strings.TrimSuffix(strings.TrimSuffix(rest, filepath.Ext(rest)), "-setup")
 	osName, arch, _ := strings.Cut(rest, "-")
 	goos := map[string]string{"macos": "darwin", "windows": "windows", "linux": "linux"}[osName]

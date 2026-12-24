@@ -221,8 +221,13 @@ func (s *VPNService) SaveVPN(profile VPN) (VPN, error) {
 				if carry {
 					open = oldAAD
 				}
-				if b, err := s.vault.Open(v.Secret, open); err == nil {
-					json.Unmarshal(b, &sec)
+				b, err := s.vault.Open(v.Secret, open)
+				if err != nil {
+					if carry {
+						return err
+					}
+				} else if err := json.Unmarshal(b, &sec); err != nil {
+					return err
 				}
 			}
 			for _, f := range []struct{ in, saved *string }{

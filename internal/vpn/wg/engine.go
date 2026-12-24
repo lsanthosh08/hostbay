@@ -145,8 +145,8 @@ func parse(conf string, secrets map[string]string) (*config, error) {
 			}
 		case "interface.mtu":
 			cfg.mtu, err = strconv.Atoi(v)
-			if err != nil || cfg.mtu < 576 || cfg.mtu > 65535 {
-				err = fmt.Errorf("MTU %q is not a usable MTU.", v)
+			if err != nil || cfg.mtu < 576 || cfg.mtu > 9000 {
+				err = fmt.Errorf("MTU %q is not a usable MTU (576 to 9000).", v)
 			}
 		case "peer.publickey":
 			cfg.peers[len(cfg.peers)-1].publicKey, err = hexKey("PublicKey", v)

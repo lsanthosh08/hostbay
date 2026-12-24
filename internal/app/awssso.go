@@ -82,7 +82,13 @@ func listenAWSSSO() (*awsSSOListener, error) {
 		return nil, apperr.New(apperr.VPNFailed, msg).With("reason", awsSSOReasonPort)
 	}
 	l := &awsSSOListener{host: ln.Addr().String(), got: make(chan string, 1)}
-	l.srv = &http.Server{Handler: l, ReadHeaderTimeout: 5 * time.Second}
+	l.srv = &http.Server{
+		Handler:           l,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       30 * time.Second,
+	}
 	go l.srv.Serve(ln)
 	return l, nil
 }

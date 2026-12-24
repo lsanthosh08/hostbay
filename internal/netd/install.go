@@ -423,7 +423,10 @@ func copyClients(dir, appDir, goos string) error {
 			continue // Windows only
 		}
 		src := filepath.Join(appDir, name)
-		if _, err := os.Stat(src); err == nil {
+		if fi, err := os.Lstat(src); err == nil {
+			if !fi.Mode().IsRegular() {
+				return fmt.Errorf("%s is not a regular file", src)
+			}
 			if err := copyFile(src, filepath.Join(cdir, name), 0o755); err != nil {
 				return err
 			}

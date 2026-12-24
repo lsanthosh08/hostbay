@@ -87,6 +87,9 @@ func (f *fakeGitHub) publish(t *testing.T, priv ed25519.PrivateKey, version stri
 	m, sig := sign(t, priv, Manifest{Version: version, Assets: []Asset{a}})
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.tag == "" {
+		f.tag = "v" + version
+	}
 	f.files[ManifestName] = m
 	f.files[SignatureName] = sig
 	f.files[a.Name] = body
