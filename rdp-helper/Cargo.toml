@@ -20,7 +20,7 @@ base64 = "0.22"
 ironrdp = { git = "https://github.com/Devolutions/IronRDP", rev = "baa9a65d6c6995ab3fdc58cf4e8ecc8351e95262", features = ["connector", "session", "graphics", "input", "pdu", "svc", "cliprdr", "rdpsnd", "dvc"] }
 ironrdp-blocking = { git = "https://github.com/Devolutions/IronRDP", rev = "baa9a65d6c6995ab3fdc58cf4e8ecc8351e95262" }
 # Remote speaker output and microphone input.
-cpal = "0.15"
+cpal = "0.18"
 sspi = { version = "0.23", features = ["network_client"] }
 rustls = { version = "0.23", features = ["ring"] }
 x509-cert = "0.2"
