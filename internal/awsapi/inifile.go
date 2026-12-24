@@ -210,10 +210,26 @@ func writeAWSFile(path string, data []byte, credentials bool) error {
 			mode = fi.Mode().Perm()
 		}
 		bak := real + ".hostbay.bak"
-		if err := os.WriteFile(bak, old, 0o600); err != nil {
+		btmp, err := os.CreateTemp(dir, ".hostbay-aws-bak-*")
+		if err != nil {
 			return err
 		}
-		if err := os.Chmod(bak, 0o600); err != nil {
+		if err := btmp.Chmod(0o600); err != nil {
+			btmp.Close()
+			os.Remove(btmp.Name())
+			return err
+		}
+		if _, err := btmp.Write(old); err != nil {
+			btmp.Close()
+			os.Remove(btmp.Name())
+			return err
+		}
+		if err := btmp.Close(); err != nil {
+			os.Remove(btmp.Name())
+			return err
+		}
+		if err := os.Rename(btmp.Name(), bak); err != nil {
+			os.Remove(btmp.Name())
 			return err
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {

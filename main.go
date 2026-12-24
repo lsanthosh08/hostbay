@@ -181,7 +181,22 @@ func main() {
 	a.RegisterService(application.NewService(app.NewSyncService(st, vault, ver, trust, hbsync.Deps{
 		Dialer:   &sshx.Dialer{KnownHostsPath: knownHosts, Timeout: sshx.DefaultTimeout},
 		CacheDir: filepath.Join(dir, "sync-git"),
-		HTTP:     &http.Client{Timeout: time.Minute},
+		HTTP: &http.Client{
+			Timeout: time.Minute,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 10 {
+					return errors.New("stopped after 10 redirects")
+				}
+				prev := via[len(via)-1].URL
+				if prev.Scheme == "https" && req.URL.Scheme != "https" {
+					return errors.New("refusing redirect from https to non-https")
+				}
+				if !req.URL.IsAbs() || req.URL.Host != prev.Host {
+					return errors.New("refusing cross-host redirect")
+				}
+				return nil
+			},
+		},
 	})))
 	conns := sshx.NewManager(&sshx.Dialer{KnownHostsPath: knownHosts, Timeout: sshx.DefaultTimeout})
 	creds := app.NewHostCredentials(st, vault)

@@ -274,13 +274,18 @@ func (e *Engine) rewrapIn(d *store.Data, c collection, s Set, pre map[string]Rec
 			if ok {
 				break
 			}
+			replaced := false
 			for _, rem := range remotes {
 				if plain, ok := openField(e.Key, remoteField(rem, c, r.Meta.ID), aad); ok {
 					if v, err = e.Vault.Seal(plain, aad); err != nil {
 						return s, err
 					}
+					replaced = true
 					break
 				}
+			}
+			if !replaced && !strings.HasPrefix(v, "enc:v1:") {
+				v = ""
 			}
 		}
 		s.Items[i].Raw = setField(r.Raw, c.secret, v)

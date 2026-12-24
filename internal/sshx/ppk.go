@@ -187,11 +187,11 @@ func (f *ppkFile) argon2(passphrase []byte) ([]byte, error) {
 		}
 		return n, nil
 	}
-	mem, err := num("Argon2-Memory", 4<<20) // KiB; caps a hostile file at 4 GiB
+	mem, err := num("Argon2-Memory", 256<<10) // KiB; caps a hostile file at 256 MiB
 	if err != nil {
 		return nil, err
 	}
-	passes, err := num("Argon2-Passes", 1<<16)
+	passes, err := num("Argon2-Passes", 64)
 	if err != nil {
 		return nil, err
 	}

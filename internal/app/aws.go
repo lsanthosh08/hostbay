@@ -290,6 +290,9 @@ func signInArgs(p awsapi.Profile) ([]string, error) {
 	if p.SSORoot == "" {
 		return nil, fmt.Errorf("profile %s does not use AWS SSO", p.Name)
 	}
+	if strings.HasPrefix(p.SSORoot, "-") {
+		return nil, fmt.Errorf("invalid AWS SSO profile name %q", p.SSORoot)
+	}
 	return awsapi.LoginArgs(p.SSORoot), nil
 }
 

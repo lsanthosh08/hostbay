@@ -76,7 +76,7 @@ const (
 	writeTime   = 3
 	writeMemory = 64 * 1024
 	writeThread = 4
-	maxMemory   = 1024 * 1024 // refuse files asking for more than 1 GiB
+	maxMemory   = 256 * 1024 // refuse files asking for more than 256 MiB
 	maxTime     = 16
 )
 
@@ -491,7 +491,7 @@ func Restore(d *store.Data, v *secrets.Vault, b Bundle) (int, []string, error) {
 			continue
 		}
 		answer := r.Answer
-		r.Answer, r.Held = "", false
+		r.Answer, r.Held = "", true
 		if answer != "" {
 			sealed, err := v.Seal([]byte(answer), store.PostLoginAAD(r.ID, h))
 			if err != nil {
