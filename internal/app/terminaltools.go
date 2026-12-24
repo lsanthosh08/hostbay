@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"hostbay/internal/mcp"
 	"hostbay/internal/secrets"
 	"hostbay/internal/store"
 	"hostbay/internal/terminal"
@@ -320,6 +322,17 @@ func (s *TerminalToolsService) ChooseLogFolder() (string, error) {
 	dir, err := s.t.pick()
 	if err != nil || dir == "" {
 		return "", err
+	}
+	if uhome, herr := os.UserHomeDir(); herr == nil {
+		sshDir := filepath.Join(uhome, ".ssh")
+		if err := mcp.CheckFolder(dir, s.t.st.Dir(), sshDir); err != nil {
+			return "", err
+		}
+		if h := s.t.st.Home(); h != "" && h != s.t.st.Dir() {
+			if err := mcp.CheckFolder(dir, h, sshDir); err != nil {
+				return "", err
+			}
+		}
 	}
 	return dir, s.t.st.EditLocal(func(l *store.Local) error { l.LogFolder = dir; return nil })
 }

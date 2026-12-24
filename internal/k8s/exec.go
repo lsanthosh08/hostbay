@@ -84,6 +84,7 @@ type ExecSession struct {
 	stop context.CancelFunc
 	out  *io.PipeReader
 
+	wmu    sync.Mutex
 	mu     sync.Mutex
 	reason string
 }
@@ -133,6 +134,8 @@ func (s *ExecSession) setReason(r string) {
 func (s *ExecSession) Read(b []byte) (int, error) { return s.out.Read(b) }
 
 func (s *ExecSession) Write(b []byte) (int, error) {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	if err := s.ws.Write(s.ctx, websocket.MessageBinary, append([]byte{chStdin}, b...)); err != nil {
 		return 0, err
 	}
@@ -142,6 +145,8 @@ func (s *ExecSession) Write(b []byte) (int, error) {
 // Resize tells the container's terminal its size.
 func (s *ExecSession) Resize(cols, rows int) error {
 	b, _ := json.Marshal(struct{ Width, Height int }{cols, rows})
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	return s.ws.Write(s.ctx, websocket.MessageBinary, append([]byte{chResize}, b...))
 }
 

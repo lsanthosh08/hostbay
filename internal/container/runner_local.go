@@ -268,11 +268,11 @@ func (l Local) probe(ctx context.Context, v any, args ...string) error {
 	return json.Unmarshal([]byte(r.Stdout), v)
 }
 
-// localSocket accepts only a unix:// socket path or a Windows named pipe.
+// localSocket accepts only a unix:// socket path or a local Windows named pipe.
 func localSocket(endpoint string) error {
 	u, err := url.Parse(endpoint)
 	if err == nil && (u.Scheme == "unix" && u.Host == "" && filepath.IsAbs(u.Path) ||
-		u.Scheme == "npipe" && runtime.GOOS == "windows") {
+		u.Scheme == "npipe" && runtime.GOOS == "windows" && (u.Host == "" || u.Host == "." || strings.EqualFold(u.Host, "localhost"))) {
 		return nil
 	}
 	return fmt.Errorf("%s is not a socket on this computer; Hostbay manages only engines on this computer here, so connect to that host over SSH instead", endpoint)

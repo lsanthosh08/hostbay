@@ -397,8 +397,12 @@ func (e *esEngine) Document(ctx context.Context, path []string, id string) (stri
 // recreated nor overwritten.
 func (e *esEngine) EditDocument(ctx context.Context, path []string, id, version, doc string) error {
 	var obj map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(doc), &obj); err != nil {
-		return &Error{Category: "syntax", Err: errors.New("the document must be a JSON object: " + err.Error())}
+	if err := json.Unmarshal([]byte(doc), &obj); err != nil || obj == nil {
+		msg := "the document must be a JSON object"
+		if err != nil {
+			msg += ": " + err.Error()
+		}
+		return &Error{Category: "syntax", Err: errors.New(msg)}
 	}
 	d, err := e.get(ctx, path, id)
 	if err != nil {

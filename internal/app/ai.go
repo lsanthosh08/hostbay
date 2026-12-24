@@ -119,8 +119,13 @@ func (s *AIService) secrets(ptyID string) []string {
 	m := s.conns.pty(ptyID)
 	var out []string
 	if m.hostID != "" {
-		if c, err := s.creds.Lookup(m.hostID); err == nil && c.Password != "" {
-			out = append(out, c.Password)
+		if c, err := s.creds.Lookup(m.hostID); err == nil {
+			if c.Password != "" {
+				out = append(out, c.Password)
+			}
+			if len(c.Key) > 0 {
+				out = append(out, string(c.Key))
+			}
 		}
 		out = append(out, s.conns.tools.knownSecrets(m.hostID)...)
 	}

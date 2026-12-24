@@ -311,8 +311,18 @@ func decodeStats(kind Kind, out string) ([]Stat, error) {
 // field matching also reads into Mounts.
 type inspected struct {
 	ID         string `json:"Id"`
-	HostConfig struct{ Privileged bool }
-	Mounts     []struct{ Type, Source string }
+	HostConfig struct {
+		Privileged  bool
+		PidMode     string
+		NetworkMode string
+		IpcMode     string
+		UsernsMode  string
+		CapAdd      []string
+		Devices     []json.RawMessage
+		SecurityOpt []string
+		Binds       []string
+	}
+	Mounts []struct{ Type, Source string }
 }
 
 func decodeExposure(kind Kind, out string) (Exposure, error) {
@@ -320,12 +330,16 @@ func decodeExposure(kind Kind, out string) (Exposure, error) {
 	if err != nil || len(l) == 0 {
 		return Exposure{}, fmt.Errorf("%s output not understood", kind)
 	}
-	x := Exposure{Privileged: l[0].HostConfig.Privileged}
+	hc := l[0].HostConfig
+	hostNS := hc.PidMode == "host" || hc.NetworkMode == "host" || hc.IpcMode == "host" || hc.UsernsMode == "host"
+	x := Exposure{Privileged: hc.Privileged || hostNS || len(hc.CapAdd) > 0 || len(hc.Devices) > 0 || len(hc.SecurityOpt) > 0}
 	for _, m := range l[0].Mounts {
 		if m.Type == "bind" || m.Type == "" { // a mount of no stated type counts as a bind
-
 			x.Binds = append(x.Binds, m.Source)
 		}
+	}
+	if len(x.Binds) == 0 && len(hc.Binds) > 0 {
+		x.Binds = append(x.Binds, hc.Binds...)
 	}
 	return x, nil
 }

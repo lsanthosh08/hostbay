@@ -192,7 +192,7 @@ func run[T any](s *KubernetesService, clusterID string, fn func(*k8s.Client) (T,
 		return zero, err
 	}
 	v, err := fn(c.client)
-	return v, s.pageErr(err)
+	return v, s.pageErr(scrubErr(err, c.token))
 }
 
 // KubernetesList lists one page of kind ("pods", "deployments", ...) in

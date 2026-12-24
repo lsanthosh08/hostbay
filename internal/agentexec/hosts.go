@@ -482,7 +482,7 @@ func (j *HostJob) view(secrets []string, offset, errOffset int) HostJobView {
 		v.Exit = new(j.exit)
 	}
 	if j.err != nil {
-		v.Error, v.Code = scrub(j.err.Error(), secrets), string(apperr.CodeOf(j.err))
+		v.Error, v.Code = Scrub(j.err.Error(), secrets), string(apperr.CodeOf(j.err))
 	}
 	return v
 }

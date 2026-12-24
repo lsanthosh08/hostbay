@@ -109,7 +109,14 @@ func (e *sqlEngine) rowStatement(ctx context.Context, op string, edit RowEdit) (
 		if len(edit.Set) == 0 {
 			return "", nil, errors.New("nothing to change")
 		}
+		known, err := e.columns(ctx, edit.Path)
+		if err != nil {
+			return "", nil, e.wrap(err)
+		}
 		for _, c := range sorted(edit.Set) {
+			if !slices.Contains(known, c) {
+				return "", nil, fmt.Errorf("the table has no column %q", c)
+			}
 			set = append(set, e.d.quote(c)+" = "+arg(edit.Set[c]))
 		}
 	}

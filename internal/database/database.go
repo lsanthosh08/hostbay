@@ -514,9 +514,10 @@ func (r *Registry) expire(c *cursor) {
 		rerun = c.res != nil && c.res.Rerunnable() && !c.noRows
 	default:
 	}
+	rows := c.rows
 	c.mu.Unlock()
 	r.release(c)
-	r.emit(State{QueryID: c.id, State: "expired", Rows: c.rows, Message: ErrExpired.Error(), Rerun: rerun})
+	r.emit(State{QueryID: c.id, State: "expired", Rows: rows, Message: ErrExpired.Error(), Rerun: rerun})
 }
 
 // finish ends c on err: "cancelled" when its context was cancelled.

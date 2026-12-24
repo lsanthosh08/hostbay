@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -290,6 +291,9 @@ func (s *TransferService) TransferAnswer(requestID, choice string, all bool) err
 
 // TransferMkdir makes the folder name inside dir.
 func (s *TransferService) TransferMkdir(ctx context.Context, sourceID, dir, name string) error {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\:`+"\x00") {
+		return fmt.Errorf("invalid folder name %q", name)
+	}
 	src, _, err := s.source(sourceID)
 	if err != nil {
 		return err
@@ -314,10 +318,10 @@ func (s *TransferService) TransferRename(ctx context.Context, sourceID, from, to
 // noReplace turns a Stat of a rename's target into the rename's refusal:
 // most sources' own rename (a local rename, mv, FTP, S3's copy) would
 // replace the file there without asking. A rename that changes only case
-// passes: on a case-insensitive disk its target is the file itself.
+// passes on Windows and macOS, where the disk is usually case-insensitive.
 func noReplace(statErr error, from, to string) error {
 	switch {
-	case strings.EqualFold(from, to):
+	case from == to || ((runtime.GOOS == "windows" || runtime.GOOS == "darwin") && strings.EqualFold(from, to)):
 		return nil
 	case statErr == nil:
 		return fmt.Errorf("%s already exists; choose another name", to)

@@ -210,8 +210,11 @@ func checkRedis(args []string) error {
 		return &Error{Category: "syntax", Err: fmt.Errorf("%s streams replies, which a query cannot show; use redis-cli for it", name)}
 	case why == "connection":
 		return &Error{Category: "syntax", Err: fmt.Errorf("%s changes the connection it runs on, which Hostbay shares between requests, so it is not sent; set the database number in the host's settings", name)}
-	case name == "CLIENT" && len(args) > 1 && (strings.EqualFold(args[1], "REPLY") || strings.EqualFold(args[1], "TRACKING")):
-		return &Error{Category: "syntax", Err: fmt.Errorf("CLIENT %s changes the shared connection, so it is not sent", strings.ToUpper(args[1]))}
+	case name == "CLIENT" && len(args) > 1:
+		switch strings.ToUpper(args[1]) {
+		case "REPLY", "TRACKING", "SETNAME", "SETINFO", "NO-EVICT", "NO-TOUCH", "PAUSE", "KILL":
+			return &Error{Category: "syntax", Err: fmt.Errorf("CLIENT %s changes the shared connection or server state, so it is not sent", strings.ToUpper(args[1]))}
+		}
 	}
 	block := false
 	if i, ok := redisTimeoutArg[name]; ok {

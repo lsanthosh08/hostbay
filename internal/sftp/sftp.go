@@ -240,15 +240,23 @@ func (u *Upload) Abort() error {
 	return u.c.sftp.Remove(u.tmp)
 }
 
-// Read returns a file's content for the editor.
+const maxEditBytes = 32 << 20
+
+// Read returns a file's content for the editor, up to maxEditBytes.
 func (c *Conn) Read(p string) (string, error) {
 	f, err := c.sftp.Open(p)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	b, err := io.ReadAll(f)
-	return string(b), err
+	b, err := io.ReadAll(io.LimitReader(f, maxEditBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if len(b) > maxEditBytes {
+		return "", fmt.Errorf("file is larger than %d MiB; download it instead", maxEditBytes>>20)
+	}
+	return string(b), nil
 }
 
 // Write replaces p's content. Without sudo it writes over SFTP and, as

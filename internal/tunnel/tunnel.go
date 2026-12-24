@@ -238,14 +238,19 @@ func (t *Tunnel) serve(c net.Conn) {
 	var err error
 	switch t.spec.Kind {
 	case Local:
-		dst, err = t.dial(t.ctx, t.spec.target())
+		dctx, cancel := context.WithTimeout(t.ctx, 10*time.Second)
+		dst, err = t.dial(dctx, t.spec.target())
+		cancel()
 	case Remote:
 		dst, err = (&net.Dialer{Timeout: 10 * time.Second}).DialContext(t.ctx, "tcp", t.spec.target())
 	case Dynamic:
 		c.SetDeadline(time.Now().Add(socksHandshakeWait * time.Second))
 		var addr string
 		if addr, err = socksHandshake(c); err == nil {
-			if dst, err = t.dial(t.ctx, addr); err != nil {
+			dctx, cancel := context.WithTimeout(t.ctx, 10*time.Second)
+			dst, err = t.dial(dctx, addr)
+			cancel()
+			if err != nil {
 				socksReply(c, socksUnreachable)
 			} else if err = socksReply(c, socksOK); err != nil {
 				dst.Close()

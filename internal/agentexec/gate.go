@@ -266,43 +266,52 @@ func (e *Executor) prune() {
 	}
 }
 
-// running is principal's running job, if any.
-func (e *Executor) running(principal string) *Job {
+// runningAll returns all running jobs owned by principal.
+func (e *Executor) runningAll(principal string) []*Job {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	var out []*Job
 	for _, s := range e.state {
 		if s.job != nil && s.job.Principal == principal && s.job.running() {
-			return s.job
+			out = append(out, s.job)
 		}
 	}
-	return nil
+	return out
 }
 
-// Interrupt sends one Ctrl-C to principal's running job. Whether it
-// stopped is not known, so its terminal is not idle afterwards.
+// Interrupt sends one Ctrl-C to each of principal's running jobs. Whether they
+// stopped is not known, so their terminals are not idle afterwards.
 func (e *Executor) Interrupt(principal string) error {
-	j := e.running(principal)
-	if j == nil {
+	jobs := e.runningAll(principal)
+	if len(jobs) == 0 {
 		return errNoJob
 	}
-	err := e.terms.Write(j.Target, []byte{0x03})
-	j.finish(JobInterrupted, 0, e.Now())
-	return err
+	var firstErr error
+	for _, j := range jobs {
+		if err := e.terms.Write(j.Target, []byte{0x03}); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		j.finish(JobInterrupted, 0, e.Now())
+	}
+	return firstErr
 }
 
-// Done ends principal's running job when the user says it finished, for a
-// terminal with no envelope.
+// Done ends principal's running jobs when the user says they finished, for
+// terminals with no envelope.
 func (e *Executor) Done(principal string) error {
-	j := e.running(principal)
-	if j == nil {
+	jobs := e.runningAll(principal)
+	if len(jobs) == 0 {
 		return errNoJob
 	}
-	j.finish(JobEnded, 0, e.Now())
+	now := e.Now()
+	for _, j := range jobs {
+		j.finish(JobEnded, 0, now)
+	}
 	return nil
 }
 
 // Stop withdraws principal's pending requests and interrupts its running
-// job, which gets one Ctrl-C.
+// jobs, each getting one Ctrl-C.
 func (e *Executor) Stop(principal string) {
 	e.Approvals.drop(func(p Pending) bool { return p.Principal == principal }, errWithdrawn)
 	_ = e.Interrupt(principal)

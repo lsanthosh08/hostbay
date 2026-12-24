@@ -54,7 +54,7 @@ func pipeline(cmd string) ([][]string, bool) {
 	}
 	for _, r := range cmd {
 		switch {
-		case strings.ContainsRune(";&<>`$()[]\\{}!\n\r\x00*?~", r):
+		case strings.ContainsRune(";&<>`$()[]\\{}!#\n\r\x00*?~", r):
 			return nil, false
 		case quote != 0:
 			if r == quote {
@@ -81,8 +81,10 @@ func pipeline(cmd string) ([][]string, bool) {
 	return append(segs, cur), true
 }
 
-var sensitiveParts = []string{".ssh", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "shadow", ".env", "secret", "credential",
-	"token", ".pem", ".key", ".pgpass", ".netrc", ".aws", ".kube", ".gnupg", "history", "private", "passwd", "keytab", ".p12", ".pfx", "environ"}
+var sensitiveParts = []string{".ssh", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "_key", "shadow", ".env", "secret", "credential",
+	"token", ".pem", ".key", ".pgpass", ".netrc", ".aws", ".kube", "admin.conf", ".gnupg", "history", "private", "passwd", "keytab",
+	".p12", ".pfx", "environ", "cmdline", ".docker", ".npmrc", ".pypirc", "hosts.yml", ".config/gcloud", ".azure", "wp-config.php",
+	"docker-compose", "/dev/zero", "/dev/urandom"}
 
 func sensitiveArg(a string) bool {
 	a = strings.ToLower(a)

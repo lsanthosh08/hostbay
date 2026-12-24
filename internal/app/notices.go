@@ -5,12 +5,14 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"hostbay/internal/agentexec"
+	"hostbay/internal/store"
 )
 
 // noticeMax is the longest request an OS notification carries with Allow
@@ -63,7 +65,16 @@ func noticeText(p agentexec.Pending) (title, body string, actions bool) {
 		body = p.Host + ": " + p.Bytes
 	}
 	title = "Hostbay: " + client + " needs approval"
-	actions = !strings.ContainsAny(body, "\r\n") && utf8.RuneCountInString(body) <= noticeMax
+	hasBad := strings.ContainsAny(body, "\r\n")
+	if !hasBad {
+		for _, r := range body {
+			if unicode.IsControl(r) || store.Invisible(r) {
+				hasBad = true
+				break
+			}
+		}
+	}
+	actions = !hasBad && utf8.RuneCountInString(body) <= noticeMax
 	if !actions {
 		r := []rune(strings.NewReplacer("\r", " ", "\n", " ").Replace(body))
 		body = string(r[:min(len(r), noticeMax)]) + "…"

@@ -695,6 +695,11 @@ func (s *MCPService) PickFolder() (string, error) {
 	if err := mcp.CheckFolder(dir, s.st.Dir(), ssh); err != nil {
 		return "", err
 	}
+	if h := s.st.Home(); h != "" && h != s.st.Dir() {
+		if err := mcp.CheckFolder(dir, h, ssh); err != nil {
+			return "", err
+		}
+	}
 	return dir, s.st.EditLocal(func(l *store.Local) error {
 		l.MCP.Folder = dir
 		return nil

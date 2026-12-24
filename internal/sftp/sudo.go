@@ -34,7 +34,7 @@ func (c *Conn) sudoWrite(p, content, password string) error {
 	if err := c.put(tmp, strings.NewReader(content)); err != nil {
 		return fmt.Errorf("write failed: staging %s: %w", tmp, err)
 	}
-	return c.shell("write", true, password, "sh", "-c", `cat -- "$1" > "$2"`, "sh", tmp, p)
+	return c.shell("write", true, password, "sh", "-c", `if [ -L "$2" ]; then echo "refusing to follow symlink" >&2; exit 1; fi; cat -- "$1" > "$2"`, "sh", tmp, p)
 }
 
 // shell runs args, each quoted as one word, optionally as root. With a

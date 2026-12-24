@@ -690,7 +690,7 @@ func (s *DatabaseService) DatabaseSaveCell(queryID string, result, row, col int)
 	if err != nil || path == "" {
 		return false, err
 	}
-	f, err := os.Create(path)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return false, err
 	}
@@ -770,7 +770,7 @@ func (s *DatabaseService) DatabaseExport(ctx context.Context, dbID string, req D
 		return DatabaseExported{}, s.pageErr(err)
 	}
 	defer res.Close()
-	f, err := os.Create(path)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return DatabaseExported{}, err
 	}

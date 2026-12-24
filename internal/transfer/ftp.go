@@ -100,8 +100,10 @@ func (f *FTP) dialFunc(ctx context.Context) func(network, addr string) (net.Conn
 		dctx := ctx
 		if !control {
 			dctx = context.Background() // data connections outlive the sign-in's context
-			if h, p, err := net.SplitHostPort(addr); err == nil && h == peer {
+			if _, p, err := net.SplitHostPort(addr); err == nil {
 				addr = net.JoinHostPort(server, p)
+			} else {
+				return nil, errors.New("the FTP server sent an invalid data address")
 			}
 		}
 		dctx, cancel := context.WithTimeout(dctx, dialTimeout)

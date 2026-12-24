@@ -202,6 +202,11 @@ func (s *Server) folder() (string, error) {
 	if err := CheckFolder(l.MCP.Folder, s.St.Dir(), filepath.Join(home, ".ssh")); err != nil {
 		return "", err
 	}
+	if h := s.St.Home(); h != "" && h != s.St.Dir() {
+		if err := CheckFolder(l.MCP.Folder, h, filepath.Join(home, ".ssh")); err != nil {
+			return "", err
+		}
+	}
 	return l.MCP.Folder, nil
 }
 
@@ -215,7 +220,16 @@ func (s *Server) upload(ctx context.Context, req *sdk.CallToolRequest, in transf
 		return nil, agentexec.HostJobView{}, err
 	}
 	return s.start(ctx, req, agentexec.HostRequest{Host: in.HostID, Tool: agentexec.ToolUpload, Remote: in.RemotePath, Local: in.LocalPath,
-		Open: func() (io.ReadCloser, error) { return openLocal(dir, name) }})
+		Open: func() (io.ReadCloser, error) {
+			cur, err := s.folder()
+			if err != nil {
+				return nil, err
+			}
+			if cur != dir {
+				return nil, errors.New("the MCP folder changed while waiting for approval")
+			}
+			return openLocal(cur, name)
+		}})
 }
 
 func (s *Server) download(ctx context.Context, req *sdk.CallToolRequest, in transferIn) (*sdk.CallToolResult, agentexec.HostJobView, error) {
@@ -231,7 +245,16 @@ func (s *Server) download(ctx context.Context, req *sdk.CallToolRequest, in tran
 		return nil, agentexec.HostJobView{}, errors.New(in.LocalPath + " already exists in the MCP folder; downloads never replace a file")
 	}
 	return s.start(ctx, req, agentexec.HostRequest{Host: in.HostID, Tool: agentexec.ToolDownload, Remote: in.RemotePath, Local: in.LocalPath,
-		Create: func() (io.WriteCloser, func(), error) { return createLocal(dir, name) }})
+		Create: func() (io.WriteCloser, func(), error) {
+			cur, err := s.folder()
+			if err != nil {
+				return nil, nil, err
+			}
+			if cur != dir {
+				return nil, nil, errors.New("the MCP folder changed while waiting for approval")
+			}
+			return createLocal(cur, name)
+		}})
 }
 
 func (s *Server) jobStatus(_ context.Context, req *sdk.CallToolRequest, in jobRef) (*sdk.CallToolResult, agentexec.HostJobView, error) {
