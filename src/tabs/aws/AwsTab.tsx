@@ -75,6 +75,7 @@ export function AwsTab({ sessionId, visible = true }: { sessionId?: string; visi
   const [error, setError] = useState<AppError | null>(null);
   const [view, setView] = useState<"ec2" | "rds" | "secrets">("ec2");
   const [filter, setFilter] = useState("");
+  const [ec2Sort, setEc2Sort] = useState<{ key: "name" | "state" | "type"; asc: boolean }>({ key: "name", asc: true });
   const [instances, setInstances] = useState<AwsInstance[]>([]);
   const [databases, setDatabases] = useState<AwsDatabase[]>([]);
   const [secrets, setSecrets] = useState<AwsSecret[]>([]);
@@ -234,7 +235,14 @@ export function AwsTab({ sessionId, visible = true }: { sessionId?: string; visi
     );
   }
 
-  const shownInstances = instances.filter((i) => matches(i, filter));
+  const shownInstances = [...instances.filter((i) => matches(i, filter))].sort((a, b) => {
+    const dir = ec2Sort.asc ? 1 : -1;
+    const va = ec2Sort.key === "name" ? a.name || a.id : ec2Sort.key === "state" ? a.state : a.type;
+    const vb = ec2Sort.key === "name" ? b.name || b.id : ec2Sort.key === "state" ? b.state : b.type;
+    return va.localeCompare(vb) * dir;
+  });
+  const toggleEc2Sort = (key: "name" | "state" | "type") =>
+    setEc2Sort((s) => (s.key === key ? { key, asc: !s.asc } : { key, asc: true }));
   const shownDatabases = databases.filter((d) => matches(d, filter));
   const shownSecrets = secrets.filter((x) => matches(x, filter));
   const all = { ec2: instances.length, rds: databases.length, secrets: secrets.length };
@@ -486,9 +494,21 @@ export function AwsTab({ sessionId, visible = true }: { sessionId?: string; visi
           <table className="w-full text-sm">
             <thead>
               <tr>
-                <th className={th}>{t("aws.name")}</th>
-                <th className={th}>{t("aws.state")}</th>
-                <th className={th}>{t("aws.type")}</th>
+                <th className={th}>
+                  <button type="button" className="uppercase hover:text-fg" onClick={() => toggleEc2Sort("name")}>
+                    {t("aws.name")} {ec2Sort.key === "name" ? (ec2Sort.asc ? "↑" : "↓") : ""}
+                  </button>
+                </th>
+                <th className={th}>
+                  <button type="button" className="uppercase hover:text-fg" onClick={() => toggleEc2Sort("state")}>
+                    {t("aws.state")} {ec2Sort.key === "state" ? (ec2Sort.asc ? "↑" : "↓") : ""}
+                  </button>
+                </th>
+                <th className={th}>
+                  <button type="button" className="uppercase hover:text-fg" onClick={() => toggleEc2Sort("type")}>
+                    {t("aws.type")} {ec2Sort.key === "type" ? (ec2Sort.asc ? "↑" : "↓") : ""}
+                  </button>
+                </th>
                 <th className={th}>{t("aws.address")}</th>
                 <th className={th}>{t("aws.keyPair")}</th>
                 <th className={th}>{t("aws.actions")}</th>
