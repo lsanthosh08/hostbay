@@ -1,21 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 import * as api from "../api";
 import { PathList } from "../components/TransferPanel";
 import { t } from "../i18n";
 import type { Connection } from "../state/sessions";
 import { Button } from "../ui/Button";
+import { Input } from "../ui/Field";
 import { IconButton } from "../ui/IconButton";
-import { AddIcon, CloseIcon, LogsIcon, RefreshIcon, StopIcon } from "../ui/icons";
+import { AddIcon, CloseIcon, LogsIcon, RefreshIcon, SearchIcon, StopIcon } from "../ui/icons";
 import { Badge } from "../ui/kit";
 import { Tabs } from "../ui/Tabs";
 import { onThemeChange } from "../ui/theme";
 import { usePrompt } from "../ui/prompt";
 import { useToast } from "../ui/toast";
 import { terminalPalette, terminalTheme } from "../theme/terminal";
-import { termFontSize } from "../shell/settings/Terminal";
+import { onTermPrefsChange, termFontSize, termPrefs } from "../shell/settings/Terminal";
 import { backgroundImage, loadBackground, onSettingsChange, settings } from "../state/settings";
 import { humanSize } from "./files/paths";
 import { activeTerminal, clearActiveTerminal, notifyActiveTerminal, setActiveTerminal, type ActiveTerm } from "./terminal/active";
@@ -169,6 +172,21 @@ function TermPane({ conn }: { conn: Connection }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.status]);
 
+  const searchRef = useRef<SearchAddon | null>(null);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findCase, setFindCase] = useState(false);
+  const [findRegex, setFindRegex] = useState(false);
+  const findOpts = { caseSensitive: findCase, regex: findRegex };
+
+  const runFind = (dir: "next" | "prev", q = findQuery) => {
+    const s = searchRef.current;
+    if (!s || !q) return;
+    if (dir === "next") s.findNext(q, findOpts);
+    else s.findPrevious(q, findOpts);
+  };
+
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
@@ -177,21 +195,43 @@ function TermPane({ conn }: { conn: Connection }) {
     setTools(null);
 
     const look = () => terminalTheme(settings(), !!backgroundImage());
+    const p = termPrefs();
     const term = new Terminal({
       theme: look(),
       allowTransparency: true, // for the background image (KTD41)
-      fontFamily: "monospace",
+      fontFamily: p.fontFamily,
       fontSize: termFontSize(),
-      cursorBlink: true,
+      lineHeight: p.lineHeight,
+      cursorStyle: p.cursorStyle,
+      cursorBlink: p.cursorBlink,
+      scrollback: p.scrollback,
       convertEol: true,
     });
     termRef.current = term;
     const restyle = () => (term.options.theme = look());
     const offTheme = onThemeChange(restyle);
     const offSettings = onSettingsChange(restyle);
+    const offPrefs = onTermPrefsChange(() => {
+      const np = termPrefs();
+      term.options.fontFamily = np.fontFamily;
+      term.options.lineHeight = np.lineHeight;
+      term.options.cursorStyle = np.cursorStyle;
+      term.options.cursorBlink = np.cursorBlink;
+    });
+    const offSel = term.onSelectionChange(() => {
+      if (termPrefs().copyOnSelect) {
+        const text = term.getSelection();
+        if (text) navigator.clipboard?.writeText(text).catch(() => {});
+      }
+    });
 
     const fit = new FitAddon();
+    const search = new SearchAddon();
+    const links = new WebLinksAddon();
+    searchRef.current = search;
     term.loadAddon(fit);
+    term.loadAddon(search);
+    term.loadAddon(links);
     term.open(el);
     fit.fit();
 
@@ -419,6 +459,9 @@ function TermPane({ conn }: { conn: Connection }) {
       ptyRef.current = null;
       offTheme();
       offSettings();
+      offPrefs();
+      offSel.dispose();
+      searchRef.current = null;
       window.removeEventListener("resize", doResize);
       el.removeEventListener("paste", onPaste, true);
       ro.disconnect();
@@ -432,10 +475,35 @@ function TermPane({ conn }: { conn: Connection }) {
   }, [gen]);
 
   return (
-    <div className="flex flex-col h-full">
+    <div
+      className="flex flex-col h-full"
+      onKeyDown={(e) => {
+        if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+          e.preventDefault();
+          e.stopPropagation();
+          setFindOpen(true);
+          requestAnimationFrame(() => findInputRef.current?.focus());
+        }
+      }}
+    >
       <div className="flex items-center gap-2 px-2 py-1">
         <Button variant="ghost" onClick={() => termRef.current?.clear()}>
           Clear
+        </Button>
+        <Button
+          variant={findOpen ? "primary" : "ghost"}
+          icon={SearchIcon}
+          aria-pressed={findOpen}
+          onClick={() => {
+            setFindOpen((o) => {
+              const next = !o;
+              if (next) requestAnimationFrame(() => findInputRef.current?.focus());
+              else termRef.current?.focus();
+              return next;
+            });
+          }}
+        >
+          Find
         </Button>
         {closed && !(shared && conn.status === "error") && (
           <Button variant="primary" icon={RefreshIcon} onClick={() => setGen((g) => g + 1)}>
@@ -470,6 +538,55 @@ function TermPane({ conn }: { conn: Connection }) {
           </Button>
         )}
       </div>
+      {findOpen && (
+        <div className="flex flex-wrap items-center gap-1.5 px-2 pb-1.5 text-xs">
+          <div className="relative flex-1 min-w-44 max-w-sm">
+            <SearchIcon className="size-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
+            <Input
+              ref={findInputRef}
+              aria-label="Find in terminal"
+              placeholder="Find in terminal…"
+              value={findQuery}
+              onChange={(e) => {
+                setFindQuery(e.target.value);
+                if (e.target.value) runFind("next", e.target.value);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  runFind(e.shiftKey ? "prev" : "next");
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setFindOpen(false);
+                  termRef.current?.focus();
+                }
+              }}
+              className="w-full h-7 pl-8 text-xs font-mono"
+            />
+          </div>
+          <Button size="sm" variant={findCase ? "primary" : "ghost"} aria-pressed={findCase} title="Match case" onClick={() => setFindCase((c) => !c)}>
+            Aa
+          </Button>
+          <Button size="sm" variant={findRegex ? "primary" : "ghost"} aria-pressed={findRegex} title="Regular expression" onClick={() => setFindRegex((r) => !r)}>
+            .*
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => runFind("prev")} title="Previous match">
+            ↑
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => runFind("next")} title="Next match">
+            ↓
+          </Button>
+          <IconButton
+            size="sm"
+            label="Close find"
+            icon={CloseIcon}
+            onClick={() => {
+              setFindOpen(false);
+              termRef.current?.focus();
+            }}
+          />
+        </div>
+      )}
       <div className="relative flex-1 min-h-0">
         <div
           className="relative h-full overflow-hidden rounded-control"

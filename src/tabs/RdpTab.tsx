@@ -38,6 +38,13 @@ const SCAN: Record<string, number> = {
   ControlRight: 0xe01d, AltRight: 0xe038,
   MetaLeft: 0xe05b, MetaRight: 0xe05c,
   NumpadEnter: 0xe01c, NumpadDivide: 0xe035,
+  // Numpad, lock, system, and international keys.
+  NumLock: 0x45, ScrollLock: 0x46,
+  Numpad7: 0x47, Numpad8: 0x48, Numpad9: 0x49, NumpadSubtract: 0x4a,
+  Numpad4: 0x4b, Numpad5: 0x4c, Numpad6: 0x4d, NumpadAdd: 0x4e,
+  Numpad1: 0x4f, Numpad2: 0x50, Numpad3: 0x51, Numpad0: 0x52,
+  NumpadDecimal: 0x53, NumpadMultiply: 0x37,
+  IntlBackslash: 0x56, ContextMenu: 0xe05d, PrintScreen: 0xe037,
 };
 
 export function RdpTab({
@@ -48,10 +55,12 @@ export function RdpTab({
   onStatus?: (s: "connecting" | "live" | "error") => void;
 }) {
   const { push } = useToast();
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // idle = show the pre-connect screen; user picks resolution + clicks Connect.
   const [status, setStatus] = useState<"idle" | "connecting" | "live" | "closed" | "error">("idle");
   const [errMsg, setErrMsg] = useState("");
+  const [viewOnly, setViewOnly] = useState(false);
   const size = useRef({ w: 1280, h: 1024 });
   // The server opened this session without NLA: it did not check the
   // account first. Shown beside "connected" for as long as it lasts.
@@ -236,11 +245,24 @@ export function RdpTab({
 
   const live = status === "live";
 
+  const sendCtrlAltDel = () => {
+    if (!live || viewOnly) return;
+    const codes = [SCAN.ControlLeft, SCAN.AltLeft, SCAN.Delete];
+    codes.forEach((scancode) => input("key", { scancode, down: true }));
+    [...codes].reverse().forEach((scancode) => input("key", { scancode, down: false }));
+    canvasRef.current?.focus();
+  };
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else rootRef.current?.requestFullscreen?.().catch(() => {});
+  };
+
   return (
-    <div className="h-full flex flex-col bg-black">
+    <div ref={rootRef} className="h-full flex flex-col bg-black">
       {dialog}
-      {/* Thin bar: live shows a Disconnect button; otherwise host + status. */}
-      <div className="px-3 py-1.5 text-xs flex items-center gap-2 bg-surface text-fg border-b border-line">
+      {/* Thin bar: live shows controls + Disconnect; otherwise host + status. */}
+      <div className="px-3 py-1.5 text-xs flex flex-wrap items-center gap-2 bg-surface text-fg border-b border-line">
         <StatusDot status={live ? "live" : status === "connecting" ? "connecting" : status === "error" ? "error" : undefined} />
         <span>
           {rdpAddress(host)}
@@ -258,9 +280,20 @@ export function RdpTab({
           {status === "error" && t("rdp.error", { reason: errMsg })}
         </span>
         {live && (
-          <Button size="sm" variant="danger" className="ml-auto" onClick={disconnect}>
-            {t("rdp.disconnect")}
-          </Button>
+          <div className="ml-auto flex items-center gap-1.5">
+            <Button size="sm" variant={viewOnly ? "primary" : "ghost"} aria-pressed={viewOnly} onClick={() => setViewOnly((v) => !v)}>
+              View-Only
+            </Button>
+            <Button size="sm" variant="ghost" disabled={viewOnly} onClick={sendCtrlAltDel}>
+              Ctrl+Alt+Del
+            </Button>
+            <Button size="sm" variant="ghost" onClick={toggleFullscreen}>
+              Fullscreen
+            </Button>
+            <Button size="sm" variant="danger" onClick={disconnect}>
+              {t("rdp.disconnect")}
+            </Button>
+          </div>
         )}
       </div>
 
@@ -308,36 +341,36 @@ export function RdpTab({
           className="w-full h-full object-contain outline-none"
           style={{ imageRendering: "auto", cursor: "default" }}
           onPointerMove={(e) => {
-            if (!live) return;
+            if (!live || viewOnly) return;
             const { x, y } = toRemote(e);
             sendMove(x, y);
           }}
           onPointerDown={(e) => {
-            if (!live) return;
+            if (!live || viewOnly) return;
             canvasRef.current?.focus();
             const { x, y } = toRemote(e);
             input("button", { x, y, button: e.button, down: true });
           }}
           onPointerUp={(e) => {
-            if (!live) return;
+            if (!live || viewOnly) return;
             const { x, y } = toRemote(e);
             input("button", { x, y, button: e.button, down: false });
           }}
           onContextMenu={(e) => e.preventDefault()}
           onWheel={(e) => {
-            if (!live) return;
+            if (!live || viewOnly) return;
             const { x, y } = toRemote(e);
             input("wheel", { x, y, delta: e.deltaY > 0 ? -120 : 120 });
           }}
           onKeyDown={(e) => {
-            if (!live) return;
+            if (!live || viewOnly) return;
             const sc = SCAN[e.code];
             if (sc == null) return;
             e.preventDefault();
             input("key", { scancode: sc, down: true });
           }}
           onKeyUp={(e) => {
-            if (!live) return;
+            if (!live || viewOnly) return;
             const sc = SCAN[e.code];
             if (sc == null) return;
             e.preventDefault();
