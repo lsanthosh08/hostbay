@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -109,8 +110,10 @@ func TestKeygenWritesASeedAndPrintsThePublicKey(t *testing.T) {
 	if !strings.Contains(out.String(), pub) || strings.Contains(out.String(), string(b[:20])) {
 		t.Fatalf("output = %q", out.String())
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
-		t.Fatalf("key file mode %v", fi.Mode())
+	if runtime.GOOS != "windows" {
+		if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+			t.Fatalf("key file mode %v", fi.Mode())
+		}
 	}
 	if err := run([]string{"-keygen", path}, "", io.Discard); err == nil {
 		t.Fatal("keygen overwrote an existing key")

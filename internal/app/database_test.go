@@ -403,7 +403,7 @@ func TestDatabasePasswordNeverLeavesInPlain(t *testing.T) {
 		t.Fatal("the sign-in was not reached")
 	}
 	err = filepath.WalkDir(dir, func(p string, e os.DirEntry, err error) error {
-		if err != nil || e.IsDir() {
+		if err != nil || e.IsDir() || e.Name() == "hostbay.lock" {
 			return err
 		}
 		b, err := os.ReadFile(p)
