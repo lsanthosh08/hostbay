@@ -11,6 +11,8 @@ export function DashboardTab({ conn }: { conn: Connection }) {
   const { push } = useToast();
   const [info, setInfo] = useState<DashboardInfo | null>(null);
   const [loading, setLoading] = useState(false);
+  const [nginxOut, setNginxOut] = useState("");
+  const [nginxBusy, setNginxBusy] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -20,6 +22,22 @@ export function DashboardTab({ conn }: { conn: Connection }) {
       push("error", e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const runNginx = async (kind: "test" | "reload") => {
+    setNginxBusy(true);
+    try {
+      const res = kind === "test" ? await api.nginxTest(conn.sessionId) : await api.nginxReload(conn.sessionId);
+      const text = `${res.stdout}\n${res.stderr}`.trim();
+      setNginxOut(text || (res.code === 0 ? "OK" : `Exit ${res.code ?? "unknown"}`));
+      push(res.code === 0 ? "success" : "error", kind === "test" ? "nginx -t finished" : "nginx reload finished");
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setNginxOut(msg);
+      push("error", msg);
+    } finally {
+      setNginxBusy(false);
     }
   };
 
@@ -61,13 +79,33 @@ export function DashboardTab({ conn }: { conn: Connection }) {
               <Row k="Disk /" v={info.disk} />
             </dl>
           </Panel>
-          <Panel title="Installed">
+          <Panel
+            title="Installed"
+            actions={
+              info.nginxInstalled ? (
+                <div className="flex items-center gap-1.5">
+                  <Button size="sm" variant="ghost" disabled={nginxBusy} onClick={() => runNginx("test")}>
+                    nginx -t
+                  </Button>
+                  <Button size="sm" variant="ghost" disabled={nginxBusy} onClick={() => runNginx("reload")}>
+                    Reload Nginx
+                  </Button>
+                </div>
+              ) : undefined
+            }
+          >
             {stat("Nginx", info.nginxInstalled, "Installed", "Missing")}
             {stat("Docker", info.dockerInstalled, "Installed", "Missing")}
             {stat("Docker permission", info.dockerPermission, "Granted", "Denied")}
             {stat("Azure agent", info.azureAgentInstalled, "Configured", "No")}
           </Panel>
         </div>
+      )}
+
+      {nginxOut && (
+        <Panel title="Nginx Output">
+          <pre className="text-xs font-mono whitespace-pre-wrap max-h-56 overflow-auto allow-select">{nginxOut}</pre>
+        </Panel>
       )}
     </div>
   );

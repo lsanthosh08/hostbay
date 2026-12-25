@@ -18,6 +18,7 @@ export function ServicesTab({ conn }: { conn: Connection }) {
   const { confirm } = usePrompt();
   const [units, setUnits] = useState<SystemdUnit[]>([]);
   const [filter, setFilter] = useState("");
+  const [stateFilter, setStateFilter] = useState<"all" | "active" | "failed" | "inactive">("all");
   const [loading, setLoading] = useState(false);
   const [output, setOutput] = useState("");
   const [scripts, setScripts] = useState<Script[]>([]);
@@ -46,7 +47,7 @@ export function ServicesTab({ conn }: { conn: Connection }) {
     if (action === "restart" && !(await confirm(t("services.confirmRestart", { unit })))) return;
     const res = await run(() => api.systemdAction(conn.sessionId, unit, action), `${action} ${unit}`);
     if (res) setOutput((res.stdout + "\n" + res.stderr).trim());
-    loadUnits();
+    if (action !== "status") loadUnits();
   };
 
   const runScript = async (s: Script) => {
@@ -54,7 +55,10 @@ export function ServicesTab({ conn }: { conn: Connection }) {
     if (res) setOutput((res.stdout + "\n" + res.stderr).trim());
   };
 
-  const shown = units.filter((u) => u.unit.toLowerCase().includes(filter.toLowerCase()));
+  const shown = units.filter((u) => {
+    if (stateFilter !== "all" && u.active !== stateFilter) return false;
+    return u.unit.toLowerCase().includes(filter.toLowerCase());
+  });
 
   return (
     <div className="h-full p-6 overflow-auto space-y-4">
@@ -90,14 +94,25 @@ export function ServicesTab({ conn }: { conn: Connection }) {
       {/* Output right below the scripts/nginx actions. */}
       {output && (
         <Panel title={t("services.output")}>
-          <pre className="text-xs whitespace-pre-wrap max-h-60 overflow-auto">{output}</pre>
+          <pre className="text-xs font-mono whitespace-pre-wrap max-h-60 overflow-auto allow-select">{output}</pre>
         </Panel>
       )}
 
       <Panel
         title={t("services.systemd")}
         actions={
-          <>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter by state"
+              value={stateFilter}
+              onChange={(e) => setStateFilter(e.target.value as typeof stateFilter)}
+              className={`${controlCls} h-8 text-xs`}
+            >
+              <option value="all">All ({units.length})</option>
+              <option value="active">Active</option>
+              <option value="failed">Failed</option>
+              <option value="inactive">Inactive</option>
+            </select>
             <Input
               placeholder={t("services.filter")}
               value={filter}
@@ -107,13 +122,13 @@ export function ServicesTab({ conn }: { conn: Connection }) {
             <Button variant="ghost" onClick={loadUnits} disabled={loading}>
               {loading ? <Spinner /> : t("services.refresh")}
             </Button>
-          </>
+          </div>
         }
       >
         {shown.length === 0 ? (
           <EmptyState>{t("services.empty")}</EmptyState>
         ) : (
-          <div className="max-h-80 overflow-auto text-sm">
+          <div className="max-h-96 overflow-auto text-sm">
             <table className="w-full">
               <thead className="text-left opacity-60 sticky top-0 bg-surface">
                 <tr>
@@ -124,25 +139,43 @@ export function ServicesTab({ conn }: { conn: Connection }) {
               </thead>
               <tbody>
                 {shown.map((u) => (
-                  <tr key={u.unit} className="border-t border-line">
-                    <td className="py-1 pr-2">
-                      <div>{u.unit}</div>
+                  <tr key={u.unit} className="border-t border-line hover:bg-hover/60">
+                    <td className="py-1.5 pr-2">
+                      <div className="font-medium">{u.unit}</div>
                       <div className="opacity-50 text-xs">{u.description}</div>
                     </td>
                     <td>
-                      <Badge tone={u.active === "active" ? "ok" : "neutral"}>
+                      <Badge tone={u.active === "active" ? "ok" : u.active === "failed" ? "bad" : "neutral"}>
                         {u.active}/{u.sub}
                       </Badge>
                     </td>
                     <td className="text-right whitespace-nowrap">
                       <button
-                        className="text-xs px-2 py-0.5 mr-1 rounded bg-control-bg"
+                        className="text-xs px-2 py-0.5 mr-1 rounded-chip bg-control-bg hover:bg-control-hover"
+                        onClick={() => systemd(u.unit, "status")}
+                      >
+                        Status
+                      </button>
+                      <button
+                        className="text-xs px-2 py-0.5 mr-1 rounded-chip bg-control-bg hover:bg-control-hover"
+                        onClick={() => systemd(u.unit, "enable")}
+                      >
+                        Enable
+                      </button>
+                      <button
+                        className="text-xs px-2 py-0.5 mr-1 rounded-chip bg-control-bg hover:bg-control-hover"
+                        onClick={() => systemd(u.unit, "disable")}
+                      >
+                        Disable
+                      </button>
+                      <button
+                        className="text-xs px-2 py-0.5 mr-1 rounded-chip bg-control-bg hover:bg-control-hover"
                         onClick={() => systemd(u.unit, "restart")}
                       >
                         {t("services.restart")}
                       </button>
                       <button
-                        className="text-xs px-2 py-0.5 mr-1 rounded bg-control-bg"
+                        className="text-xs px-2 py-0.5 mr-1 rounded-chip bg-control-bg hover:bg-control-hover"
                         onClick={() => systemd(u.unit, u.active === "active" ? "stop" : "start")}
                       >
                         {u.active === "active" ? t("services.stop") : t("services.start")}

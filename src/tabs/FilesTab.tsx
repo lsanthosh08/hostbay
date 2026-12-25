@@ -6,10 +6,12 @@ import * as api from "../api";
 import type { DirEntry } from "../api";
 import type { Connection } from "../state/sessions";
 import { Button } from "../ui/Button";
+import { Checkbox } from "../ui/Checkbox";
+import { Dialog } from "../ui/Dialog";
 import { EmptyState } from "../ui/EmptyState";
 import { Input } from "../ui/Field";
 import { IconButton } from "../ui/IconButton";
-import { AddIcon, CloseIcon, FileIcon, FolderIcon, SplitIcon } from "../ui/icons";
+import { AddIcon, CloseIcon, FileIcon, FolderIcon, SearchIcon, SplitIcon } from "../ui/icons";
 import { Panel, Spinner, Badge } from "../ui/kit";
 import { useToast, useAsyncToast } from "../ui/toast";
 import { usePrompt } from "../ui/prompt";
@@ -21,6 +23,8 @@ import { useTransferActions } from "../state/transfers";
 
 const octalPerms = (mode: number): string =>
   (mode & 0o777).toString(8).padStart(3, "0");
+
+type SortKey = "name" | "size" | "mtime";
 
 export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolean }) {
   const { push } = useToast();
@@ -51,11 +55,20 @@ export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolea
   const [selected, setSelected] = useState<string | null>(null);
   const [sudo, setSudo] = useState(false);
   const [clipboard, setClipboard] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [showHidden, setShowHidden] = useState(true);
+  const [sortBy, setSortBy] = useState<SortKey>("name");
+  const [sortAsc, setSortAsc] = useState(true);
+  const [chmodTarget, setChmodTarget] = useState<DirEntry | null>(null);
 
   // editor
   const [openFile, setOpenFile] = useState<string | null>(null);
   const [content, setContent] = useState<string>("");
+  const [savedContent, setSavedContent] = useState<string>("");
+  const [binaryFile, setBinaryFile] = useState<string | null>(null);
   const [fileLoading, setFileLoading] = useState(false);
+  const isDirty = openFile !== null && content !== savedContent;
+  const saveRef = useRef<() => void>(() => {});
 
   // Draggable split: left (file list) width as a % of the row. Drag the
   // divider left to grow the editor.
@@ -94,9 +107,6 @@ export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolea
       try {
         const res = await api.sftpList(conn.sessionId, path);
         if (my !== listSeq.current) return;
-        res.sort((a, b) =>
-          a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1
-        );
         setEntries(res);
         setCwd(path);
         setPathInput(path);
@@ -117,14 +127,44 @@ export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolea
 
   const navigate = (path: string) => list(path);
 
+  const toggleSort = (key: SortKey) => {
+    if (sortBy === key) setSortAsc((a) => !a);
+    else {
+      setSortBy(key);
+      setSortAsc(true);
+    }
+  };
+
+  const visibleEntries = entries
+    .filter((e) => (showHidden || !e.name.startsWith(".")) && (!filter.trim() || e.name.toLowerCase().includes(filter.trim().toLowerCase())))
+    .sort((a, b) => {
+      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+      const dir = sortAsc ? 1 : -1;
+      if (sortBy === "size") return (a.size - b.size) * dir;
+      if (sortBy === "mtime") return (a.mtime - b.mtime) * dir;
+      return a.name.localeCompare(b.name) * dir;
+    });
+
   const openTextFile = async (path: string) => {
+    if (isDirty && path !== openFile && !(await confirm(`Discard unsaved changes to ${basename(openFile)}?`, { confirmLabel: "Discard" }))) {
+      return;
+    }
     const my = ++fileSeq.current;
     setFileLoading(true);
+    setBinaryFile(null);
     try {
       const text = await api.sftpRead(conn.sessionId, path);
       if (my !== fileSeq.current) return;
+      if (text.includes("\0")) {
+        setOpenFile(null);
+        setContent("");
+        setSavedContent("");
+        setBinaryFile(path);
+        return;
+      }
       setOpenFile(path);
       setContent(text);
+      setSavedContent(text);
     } catch (e) {
       push("error", e instanceof Error ? e.message : String(e));
     } finally {
@@ -168,7 +208,17 @@ export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolea
 
   const saveFile = async () => {
     if (!openFile) return;
-    await writeWithSudo(openFile, content, "Saved");
+    const ok = await writeWithSudo(openFile, content, "Saved");
+    if (ok) setSavedContent(content);
+  };
+  saveRef.current = saveFile;
+
+  const applyChmod = async (entry: DirEntry, mode: number) => {
+    const ok = await run(() => api.sftpChmod(conn.sessionId, entry.path, mode, sudo), `Permissions set to ${octalPerms(mode)}`);
+    if (ok !== undefined) {
+      setChmodTarget(null);
+      list(cwdRef.current);
+    }
   };
 
   // Whether the folder shown holds this name; Windows file names ignore case.
@@ -347,11 +397,26 @@ export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolea
       </div>
 
       {/* toolbar — file actions live in the right-click menus (on rows and
-          in empty space). Global bits only here. */}
-      <div className="flex items-center gap-2 flex-wrap text-sm">
-        <span className="text-xs opacity-50">Right-click a file or empty space for actions.</span>
-        <label className="flex items-center gap-1.5 ml-auto cursor-pointer">
-          <input type="checkbox" checked={sudo} onChange={(e) => setSudo(e.target.checked)} />
+          in empty space). Filter, hidden toggle, and sudo sit here. */}
+      <div className="flex items-center gap-3 flex-wrap text-sm">
+        <div className="relative w-52">
+          <SearchIcon className="size-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
+          <Input
+            type="search"
+            aria-label="Filter files"
+            placeholder="Filter files…"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            className="w-full h-8 pl-8 text-xs"
+          />
+        </div>
+        <label className="flex items-center gap-1.5 text-xs text-muted cursor-pointer">
+          <Checkbox checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} />
+          Hidden files
+        </label>
+        <span className="text-xs opacity-50 hidden lg:inline">Right-click a row for actions, or click perms to chmod.</span>
+        <label className="flex items-center gap-1.5 ml-auto cursor-pointer text-xs">
+          <Checkbox checked={sudo} onChange={(e) => setSudo(e.target.checked)} />
           sudo
         </label>
       </div>
@@ -423,12 +488,24 @@ export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolea
               </div>
             ) : (
               <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-surface text-left text-xs opacity-60">
+                <thead className="sticky top-0 bg-surface text-left text-xs text-muted">
                   <tr>
-                    <th className="px-3 py-2">Name</th>
-                    <th className="px-3 py-2">Size</th>
+                    <th className="px-3 py-2">
+                      <button type="button" className="hover:text-fg" onClick={() => toggleSort("name")}>
+                        Name {sortBy === "name" ? (sortAsc ? "↑" : "↓") : ""}
+                      </button>
+                    </th>
+                    <th className="px-3 py-2">
+                      <button type="button" className="hover:text-fg" onClick={() => toggleSort("size")}>
+                        Size {sortBy === "size" ? (sortAsc ? "↑" : "↓") : ""}
+                      </button>
+                    </th>
                     <th className="px-3 py-2">Perms</th>
-                    <th className="px-3 py-2">Modified</th>
+                    <th className="px-3 py-2">
+                      <button type="button" className="hover:text-fg" onClick={() => toggleSort("mtime")}>
+                        Modified {sortBy === "mtime" ? (sortAsc ? "↑" : "↓") : ""}
+                      </button>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -444,7 +521,7 @@ export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolea
                       </td>
                     </tr>
                   )}
-                  {entries.map((e) => (
+                  {visibleEntries.map((e) => (
                     <tr
                       key={e.path}
                       onClick={() => onRowClick(e)}
@@ -455,6 +532,7 @@ export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolea
                             ? { label: "Open", onClick: () => navigate(e.path) }
                             : { label: "Edit", onClick: () => openTextFile(e.path) },
                           { label: "Rename", onClick: () => renamePath(e.path) },
+                          { label: "Permissions (chmod)…", onClick: () => setChmodTarget(e) },
                           {
                             label: "Copy",
                             onClick: () => {
@@ -487,7 +565,19 @@ export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolea
                       <td className="px-3 py-1.5 whitespace-nowrap opacity-80">
                         {e.isDir ? "—" : humanSize(e.size)}
                       </td>
-                      <td className="px-3 py-1.5 font-mono opacity-80">{octalPerms(e.mode)}</td>
+                      <td className="px-3 py-1.5 font-mono">
+                        <button
+                          type="button"
+                          title="Change permissions (chmod)"
+                          className="text-xs px-1.5 py-0.5 rounded-chip bg-control-bg hover:bg-control-hover text-muted hover:text-fg"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            setChmodTarget(e);
+                          }}
+                        >
+                          {octalPerms(e.mode)}
+                        </button>
+                      </td>
                       <td className="px-3 py-1.5 whitespace-nowrap opacity-70">
                         {new Date(e.mtime * 1000).toLocaleString()}
                       </td>
@@ -496,8 +586,8 @@ export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolea
                 </tbody>
               </table>
             )}
-            {!loading && entries.length === 0 && (
-              <EmptyState>Empty directory</EmptyState>
+            {!loading && visibleEntries.length === 0 && (
+              <EmptyState>{entries.length === 0 ? "Empty directory" : "No files match filter"}</EmptyState>
             )}
           </div>
         </Panel>
@@ -511,12 +601,21 @@ export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolea
         />
 
         {/* editor */}
-        <div className="min-w-0 h-full flex flex-1">
+        <div
+          className="min-w-0 h-full flex flex-1"
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+              e.preventDefault();
+              saveRef.current();
+            }
+          }}
+        >
         <Panel
           className="flex-1"
           title={
-            <span className="font-mono text-xs truncate">
-              {openFile ?? "No file open"}
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <span className="font-mono text-xs truncate">{openFile ?? binaryFile ?? "No file open"}</span>
+              {isDirty && <Badge tone="warn">unsaved</Badge>}
             </span>
           }
           actions={
@@ -531,11 +630,24 @@ export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolea
               <div className="flex items-center justify-center h-full">
                 <Spinner />
               </div>
+            ) : binaryFile ? (
+              <EmptyState
+                actions={
+                  <Button variant="primary" size="sm" onClick={() => downloadPath(binaryFile)}>
+                    Download file
+                  </Button>
+                }
+              >
+                {basename(binaryFile)} looks like a binary file and cannot be edited as text.
+              </EmptyState>
             ) : openFile ? (
               <Editor
                 height="100%"
                 theme="hostbay"
                 beforeMount={applyEditorTheme}
+                onMount={(editor, monaco) => {
+                  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current());
+                }}
                 path={openFile}
                 value={content}
                 onChange={(v) => setContent(v ?? "")}
@@ -557,6 +669,106 @@ export function FilesTab({ conn, windows }: { conn: Connection; windows?: boolea
         </div>
       </div>
       </div>
+      {chmodTarget && (
+        <ChmodDialog
+          entry={chmodTarget}
+          sudo={sudo}
+          onClose={() => setChmodTarget(null)}
+          onApply={(mode) => applyChmod(chmodTarget, mode)}
+        />
+      )}
     </div>
+  );
+}
+
+const PERM_GROUPS = [
+  { label: "Owner", shift: 6 },
+  { label: "Group", shift: 3 },
+  { label: "Other", shift: 0 },
+] as const;
+
+const PERM_BITS = [
+  { label: "Read", bit: 4 },
+  { label: "Write", bit: 2 },
+  { label: "Execute", bit: 1 },
+] as const;
+
+function ChmodDialog({
+  entry,
+  sudo,
+  onClose,
+  onApply,
+}: {
+  entry: DirEntry;
+  sudo: boolean;
+  onClose: () => void;
+  onApply: (mode: number) => void;
+}) {
+  const [mode, setMode] = useState(() => entry.mode & 0o777);
+  const [octal, setOctal] = useState(() => octalPerms(entry.mode));
+
+  const setFromMode = (next: number) => {
+    const masked = next & 0o777;
+    setMode(masked);
+    setOctal(octalPerms(masked));
+  };
+
+  return (
+    <Dialog title="Permissions (chmod)" onClose={onClose} size="sm">
+      <form
+        className="p-5 space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onApply(mode);
+        }}
+      >
+        <p className="text-xs text-muted font-mono truncate">{entry.path}</p>
+        <div className="space-y-2">
+          {PERM_GROUPS.map((g) => (
+            <div key={g.label} className="flex items-center justify-between gap-3 text-sm">
+              <span className="w-16 text-muted">{g.label}</span>
+              <div className="flex items-center gap-3">
+                {PERM_BITS.map((b) => {
+                  const flag = b.bit << g.shift;
+                  return (
+                    <label key={b.label} className="flex items-center gap-1.5 cursor-pointer text-xs">
+                      <Checkbox
+                        checked={(mode & flag) !== 0}
+                        onChange={() => setFromMode(mode ^ flag)}
+                      />
+                      {b.label}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center justify-between gap-3 pt-2 border-t border-line">
+          <label className="text-xs text-muted flex items-center gap-2">
+            Octal
+            <Input
+              className="w-20 font-mono text-xs h-8"
+              value={octal}
+              maxLength={4}
+              onChange={(e) => {
+                const raw = e.target.value.replace(/[^0-7]/g, "").slice(0, 4);
+                setOctal(raw);
+                if (raw.length >= 3) setMode(parseInt(raw, 8) & 0o777);
+              }}
+            />
+          </label>
+          <span className="text-xs text-muted">{sudo ? "Using sudo" : "Standard SFTP"}</span>
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={octal.length < 3}>
+            Apply
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
