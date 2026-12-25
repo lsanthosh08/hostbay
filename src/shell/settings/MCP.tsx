@@ -5,6 +5,7 @@ import type { MCPAllowEntry, MCPNewToken, MCPStatus, MCPToken, MCPVPNAllow } fro
 import { t } from "../../i18n";
 import { useHosts } from "../../state/hosts";
 import { Button } from "../../ui/Button";
+import { Checkbox } from "../../ui/Checkbox";
 import { Field, Input } from "../../ui/Field";
 import { AddIcon } from "../../ui/icons";
 import { usePrompt } from "../../ui/prompt";
@@ -244,8 +245,8 @@ function Tokens({ tokens, all, onChange }: { tokens: MCPToken[]; all: boolean; o
               actions={
                 <>
                   {/* Every client's full access covers this one too; its own switch turns that off. */}
-                  <label className="flex items-center gap-1 text-xs">
-                    <input type="checkbox" disabled={all} checked={all || !!tok.fullAccess} onChange={(e) => toggleFull(tok, e.target.checked)} />
+                  <label className="flex items-center gap-1.5 text-xs cursor-pointer">
+                    <Checkbox className="size-3.5" disabled={all} checked={all || !!tok.fullAccess} onChange={(e) => toggleFull(tok, e.target.checked)} />
                     {t("mcp.token.fullAccess")}
                   </label>
                   <Button size="sm" variant="ghost" onClick={() => revoke(tok)}>

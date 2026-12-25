@@ -4,8 +4,23 @@ import { useEffect, useRef } from "react";
 import { t } from "../../i18n";
 import { applyEditorTheme } from "../../monaco";
 import { Button } from "../../ui/Button";
+import { Checkbox } from "../../ui/Checkbox";
 import { LogsIcon, StartIcon, StopIcon } from "../../ui/icons";
 import type { Completion } from "./tabs";
+
+const SQL_CLAUSES = /\b(SELECT|FROM|WHERE|GROUP BY|ORDER BY|HAVING|LIMIT|OFFSET|INNER JOIN|LEFT JOIN|RIGHT JOIN|FULL JOIN|CROSS JOIN|JOIN|ON|UNION ALL|UNION|INSERT INTO|VALUES|UPDATE|SET|DELETE FROM|RETURNING)\b/gi;
+
+function formatSQL(raw: string): string {
+  // Collapse runs of whitespace outside single-quoted literals, then break on major clauses.
+  const out = raw
+    .split(/('(?:''|[^'])*')/g)
+    .map((part, i) => {
+      if (i % 2 === 1) return part;
+      return part.replace(/\s+/g, " ").replace(SQL_CLAUSES, (m) => `\n${m.toUpperCase()}`);
+    })
+    .join("");
+  return out.trim().replace(/\n{2,}/g, "\n");
+}
 
 type MonacoEditor = Parameters<OnMount>[0];
 
@@ -101,11 +116,20 @@ export function QueryEditor({
         <Button size="sm" variant="ghost" icon={LogsIcon} onClick={onLibrary}>
           {t("database.history")}
         </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!value.trim()}
+          onClick={() => onChange(formatSQL(value))}
+          title="Format SQL"
+        >
+          Format
+        </Button>
         <span className="text-xs text-muted min-w-0 truncate" title={t("database.runHint")}>
           {t("database.runHint")}
         </span>
-        <label className="ml-auto flex items-center gap-1.5 text-xs shrink-0" title={t("database.readOnlyModeHint")}>
-          <input type="checkbox" className="accent-accent size-3.5" checked={readOnly} onChange={(e) => onReadOnly(e.target.checked)} />
+        <label className="ml-auto flex items-center gap-1.5 text-xs shrink-0 cursor-pointer" title={t("database.readOnlyModeHint")}>
+          <Checkbox className="size-3.5" checked={readOnly} onChange={(e) => onReadOnly(e.target.checked)} />
           {t("database.readOnlyMode")}
         </label>
       </div>
