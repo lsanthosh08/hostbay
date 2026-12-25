@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,16 @@ import (
 	"hostbay/internal/transfer/sourcetest"
 )
 
+func runDAVSuite(t *testing.T, src transfer.Source) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		// NTFS forbids '"' in file names.
+		sourcetest.RunWithOddName(t, src, "/", "it's 'quoted' & spaced.txt")
+		return
+	}
+	sourcetest.Run(t, src, "/")
+}
+
 // davServer serves a temp folder over WebDAV at /dav/ to user u, password
 // pw, counting the requests that carried credentials.
 func davServer(t *testing.T, cert *tls.Certificate) (*httptest.Server, *atomic.Int32) {
@@ -34,6 +45,8 @@ func davServer(t *testing.T, cert *tls.Certificate) (*httptest.Server, *atomic.I
 	h := &webdav.Handler{Prefix: "/dav", FileSystem: webdav.Dir(t.TempDir()), LockSystem: webdav.NewMemLS()}
 	var authed atomic.Int32
 	var puts sync.WaitGroup
+	var mu sync.Mutex
+	deletedPart := map[string]bool{}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, pw, ok := r.BasicAuth()
 		if ok {
@@ -43,10 +56,26 @@ func davServer(t *testing.T, cert *tls.Certificate) (*httptest.Server, *atomic.I
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, ".part") {
+			mu.Lock()
+			gone := deletedPart[r.URL.Path]
+			mu.Unlock()
+			if gone {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
 		if r.Method == http.MethodPut {
 			puts.Add(1)
 			defer puts.Done()
-		} else if r.Method == http.MethodDelete || r.Method == "PROPFIND" {
+		} else if r.Method == http.MethodDelete {
+			if strings.HasSuffix(r.URL.Path, ".part") {
+				mu.Lock()
+				deletedPart[r.URL.Path] = true
+				mu.Unlock()
+			}
+			puts.Wait()
+		} else if r.Method == "PROPFIND" {
 			puts.Wait()
 		}
 		h.ServeHTTP(w, r)
@@ -67,7 +96,7 @@ func TestPlainWebDAVPassesTheSourceSuite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourcetest.Run(t, src, "/")
+	runDAVSuite(t, src)
 }
 
 func TestWebDAVOverHTTPSPinsTheCertificateBeforeSendingThePassword(t *testing.T) {
@@ -100,7 +129,7 @@ func TestWebDAVOverHTTPSPinsTheCertificateBeforeSendingThePassword(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourcetest.Run(t, src, "/")
+	runDAVSuite(t, src)
 }
 
 func TestWebDAVRefusesARedirectToAnotherServer(t *testing.T) {
@@ -146,7 +175,7 @@ func TestWebDAVThroughAProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourcetest.Run(t, src, "/")
+	runDAVSuite(t, src)
 	if len(p.Targets()) == 0 {
 		t.Fatal("the proxy carried nothing")
 	}

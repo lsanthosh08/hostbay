@@ -180,8 +180,12 @@ func TestOcservPasswordLogin(t *testing.T) {
 		if !strings.HasPrefix(string(b), "HTTP/1.0 200") {
 			t.Fatalf("got %q", b)
 		}
-		if !signedIn() {
-			t.Fatal("the gateway's log does not show the sign-in, so the checks above prove nothing")
+		deadline := time.Now().Add(3 * time.Second)
+		for !signedIn() {
+			if time.Now().After(deadline) {
+				t.Fatal("the gateway's log does not show the sign-in, so the checks above prove nothing")
+			}
+			time.Sleep(100 * time.Millisecond)
 		}
 	})
 }

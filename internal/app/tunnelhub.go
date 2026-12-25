@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"path"
 	"runtime"
 	"strconv"
 	"strings"
@@ -94,9 +94,9 @@ func (s *TunnelHubService) spots() []TunnelHubItem {
 	}
 	if s.home != "" {
 		l = append(l,
-			TunnelHubItem{"agent", filepath.Join(s.home, "Library/LaunchAgents/com.santhosh.tunnelhub.autostart.plist"), false},
-			TunnelHubItem{"config", filepath.Join(s.home, ".config/tunnelhub/vpn-config.json"), false},
-			TunnelHubItem{"app", filepath.Join(s.home, "Applications/TunnelHub.app"), false},
+			TunnelHubItem{"agent", path.Join(s.home, "Library/LaunchAgents/com.santhosh.tunnelhub.autostart.plist"), false},
+			TunnelHubItem{"config", path.Join(s.home, ".config/tunnelhub/vpn-config.json"), false},
+			TunnelHubItem{"app", path.Join(s.home, "Applications/TunnelHub.app"), false},
 		)
 	}
 	return l
