@@ -22,7 +22,7 @@ type thEnv struct {
 
 func newTHEnv(t *testing.T, items ...string) *thEnv {
 	t.Helper()
-	root, home := t.TempDir(), t.TempDir()
+	root, home := filepath.ToSlash(t.TempDir()), filepath.ToSlash(t.TempDir())
 	e := &thEnv{answer: true}
 	e.s = &TunnelHubService{goos: "darwin", root: root, home: home, uid: 501}
 	e.s.confirm = func(_ context.Context, _, msg string) bool { e.dialogs = append(e.dialogs, msg); return e.answer }

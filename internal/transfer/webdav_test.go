@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -32,6 +33,7 @@ func davServer(t *testing.T, cert *tls.Certificate) (*httptest.Server, *atomic.I
 	t.Helper()
 	h := &webdav.Handler{Prefix: "/dav", FileSystem: webdav.Dir(t.TempDir()), LockSystem: webdav.NewMemLS()}
 	var authed atomic.Int32
+	var puts sync.WaitGroup
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, pw, ok := r.BasicAuth()
 		if ok {
@@ -40,6 +42,12 @@ func davServer(t *testing.T, cert *tls.Certificate) (*httptest.Server, *atomic.I
 		if user != "u" || pw != "pw" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
+		}
+		if r.Method == http.MethodPut {
+			puts.Add(1)
+			defer puts.Done()
+		} else if r.Method == http.MethodDelete || r.Method == "PROPFIND" {
+			puts.Wait()
 		}
 		h.ServeHTTP(w, r)
 	}))

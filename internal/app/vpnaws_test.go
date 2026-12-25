@@ -72,7 +72,7 @@ func useAWS(t *testing.T, e *vpnEnv) (*fakeAWS, *fakeTunnels) {
 }
 
 func (a *fakeAWS) reply(m netd.Msg) (netd.Msg, error) {
-	dir, err := os.MkdirTemp("/tmp", "aws")
+	dir, err := os.MkdirTemp(tempSockBase(), "aws")
 	if err != nil {
 		return netd.Msg{}, err
 	}

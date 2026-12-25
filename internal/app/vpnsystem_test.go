@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -28,6 +29,15 @@ import (
 	"hostbay/internal/vpn/routing"
 	"hostbay/internal/vpn/vpntest"
 )
+
+// tempSockBase keeps Unix socket paths short on macOS while using the OS temp
+// folder on Windows, where /tmp does not exist.
+func tempSockBase() string {
+	if runtime.GOOS == "windows" {
+		return ""
+	}
+	return "/tmp"
+}
 
 // fakeTunnels is hostbay-netd's tunnel side: it records each start and stop
 // and answers starts with reply.
@@ -104,7 +114,7 @@ func loopback(t *testing.T) string {
 // and records every command after that.
 func fakeManagement(t *testing.T, local string) (netd.Msg, chan string, chan []string) {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "mg")
+	dir, err := os.MkdirTemp(tempSockBase(), "mg")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +222,7 @@ func TestOpenVPNConnectsThroughTheHelperAndManagement(t *testing.T) {
 func TestOpenVPNStaticChallengeWaitsForTheCode(t *testing.T) {
 	e := newVPNEnv(t, vpntest.OK)
 	f := useTunnels(e.svc)
-	dir, err := os.MkdirTemp("/tmp", "mg")
+	dir, err := os.MkdirTemp(tempSockBase(), "mg")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +280,7 @@ func TestOpenVPNThatNeverConnectsFails(t *testing.T) {
 	t.Cleanup(func() { openvpnConnectWait = old })
 	e := newVPNEnv(t, vpntest.OK)
 	f := useTunnels(e.svc)
-	dir, err := os.MkdirTemp("/tmp", "mg")
+	dir, err := os.MkdirTemp(tempSockBase(), "mg")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -51,12 +51,16 @@ func TestSecretsOpenAfterTheDataFolderMoves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed, err := New(st, nil).Seal([]byte("pw"), webAAD)
+	v := New(st, nil)
+	v.requirePassword = false // tests the keychain-key path on Linux too
+	sealed, err := v.Seal([]byte("pw"), webAAD)
 	st.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := New(moveStore(t, home), nil).Open(sealed, webAAD)
+	mv := New(moveStore(t, home), nil)
+	mv.requirePassword = false
+	got, err := mv.Open(sealed, webAAD)
 	if err != nil || string(got) != "pw" {
 		t.Fatalf("Open after the move = %q, %v; want pw from the same keychain key", got, err)
 	}
