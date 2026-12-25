@@ -3,10 +3,12 @@ import * as api from "../../api";
 import type { DbNode } from "../../api";
 import { t } from "../../i18n";
 import { focusRing } from "../../ui/Button";
+import { useContextMenu } from "../../ui/contextmenu";
 import { Input } from "../../ui/Field";
 import { IconButton } from "../../ui/IconButton";
 import { CollapsedIcon, ExpandedIcon, FolderIcon, RefreshIcon, TableIcon } from "../../ui/icons";
 import { Spinner } from "../../ui/kit";
+import { useToast } from "../../ui/toast";
 
 // The node kinds that open their rows: SQL tables and views, Redis keys,
 // MongoDB collections and Elasticsearch indices.
@@ -38,8 +40,13 @@ export function ObjectTree({ databaseId, onOpen }: { databaseId: string; onOpen:
   const [levels, setLevels] = useState<Record<string, Level>>({});
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState("");
+  const { menu, node: menuNode } = useContextMenu();
+  const { push } = useToast();
   const q = filter.trim().toLowerCase();
   const id = treeKey;
+
+  const copyText = (text: string) =>
+    navigator.clipboard?.writeText(text).then(() => push("success", `Copied ${text}`), () => {});
 
   // Bumped by refresh: a load started before it drops its late result,
   // which would otherwise stand in the fresh tree and never be read again.
@@ -92,9 +99,18 @@ export function ObjectTree({ databaseId, onOpen }: { databaseId: string; onOpen:
           const expanded = open.has(k) || (!!q && !n.name.toLowerCase().includes(q) && matches(levels, n, q));
           const table = OPENS.includes(n.kind);
           const Icon = table ? TableIcon : n.kind === "column" ? null : FolderIcon;
+          const qualified = n.path.join(".");
           return (
             <li key={k} role="treeitem" aria-expanded={n.hasChildren ? expanded : undefined}>
-              <div className="flex items-center gap-1 text-sm min-w-0" style={{ paddingLeft: depth * 12 }}>
+              <div
+                className="flex items-center gap-1 text-sm min-w-0 hover:bg-hover/60 rounded-chip"
+                style={{ paddingLeft: depth * 12 }}
+                onContextMenu={menu([
+                  ...(table ? [{ label: "Open", onClick: () => onOpen(n.path) }] : []),
+                  { label: "Copy name", onClick: () => copyText(n.name) },
+                  ...(n.path.length > 1 ? [{ label: "Copy qualified path", onClick: () => copyText(qualified) }] : []),
+                ])}
+              >
                 {n.hasChildren ? (
                   <button
                     type="button"
@@ -152,6 +168,7 @@ export function ObjectTree({ databaseId, onOpen }: { databaseId: string; onOpen:
 
   return (
     <div className="flex flex-col h-full min-h-0">
+      {menuNode}
       <div className="flex items-center gap-1 p-2 pb-1">
         <Input
           className="h-7 flex-1 min-w-0 text-xs"
