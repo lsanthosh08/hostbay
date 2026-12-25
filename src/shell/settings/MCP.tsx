@@ -220,9 +220,18 @@ function Tokens({ tokens, all, onChange }: { tokens: MCPToken[]; all: boolean; o
           <pre tabIndex={0} className="max-h-60 overflow-auto p-2 rounded-control bg-raised font-mono text-xs allow-select">
             {created.config}
           </pre>
-          <Button className="w-fit" variant="ghost" size="sm" onClick={() => setCreated(null)}>
-            {t("mcp.token.done")}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => navigator.clipboard.writeText(created.config).then(() => push("success", "Config copied"), () => {})}
+            >
+              Copy config
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setCreated(null)}>
+              {t("mcp.token.done")}
+            </Button>
+          </div>
         </div>
       )}
       {tokens.length === 0 ? (

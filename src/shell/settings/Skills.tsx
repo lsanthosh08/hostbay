@@ -9,6 +9,7 @@ import { IconButton } from "../../ui/IconButton";
 import { AddIcon, DeleteIcon, EditIcon } from "../../ui/icons";
 import { usePrompt } from "../../ui/prompt";
 import { Select } from "../../ui/Select";
+import { Textarea } from "../../ui/Textarea";
 import { useAsyncToast, useToast } from "../../ui/toast";
 import { Group, Row } from "./Group";
 
@@ -122,9 +123,8 @@ function SkillForm({ initial, onClose, onSaved }: { initial: AISkill; onClose: (
           <Input className="w-full" value={s.description} onChange={(e) => set({ description: e.target.value })} />
         </Field>
         <Field label={t("skills.body")} hint={s.kind === "template" ? t("skills.bodyTemplateHint") : t("skills.bodySkillHint")}>
-          <textarea
-            aria-label={t("skills.body")}
-            className="w-full min-h-40 rounded-control border border-control bg-field p-2 text-sm font-mono"
+          <Textarea
+            className="w-full min-h-40 text-sm font-mono"
             value={s.body}
             onChange={(e) => set({ body: e.target.value })}
           />

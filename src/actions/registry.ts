@@ -129,7 +129,7 @@ export const actions: Action[] = [
   { id: "aws.open", label: "aws.title", icon: AwsIcon, rail: "top", run: (app) => app.openAws() },
   { id: "panel.tunnels", label: "nav.tunnels", icon: TunnelIcon, rail: "top", run: (app) => app.showPanel("tunnels") },
   { id: "panel.vpns", label: "nav.vpns", icon: VpnIcon, rail: "top", run: (app) => app.showPanel("vpns") },
-  { id: "ai.sidebar", label: "ai.toggle", icon: AIIcon, rail: "top", run: (app) => app.toggleAISidebar() },
+  { id: "ai.sidebar", label: "ai.toggle", icon: AIIcon, rail: "top", shortcut: { mac: "Meta+Shift+KeyA", other: "Ctrl+Shift+KeyA", global: true }, run: (app) => app.toggleAISidebar() },
   { id: "ai.approvals", label: "ai.focusTray", icon: AIIcon, run: (app) => app.focusApprovals() },
   {
     id: "panel.quickCommands",
@@ -149,7 +149,7 @@ export const actions: Action[] = [
   { id: "sync.open", label: "nav.sync", icon: SyncIcon, rail: "bottom", group: "settings", run: (app) => app.openSettings("sync") },
   { id: "theme.toggle", label: "action.toggleTheme", icon: ThemeIcon, rail: "bottom", group: "settings", run: (app) => app.toggleTheme() },
   { id: "start.show", label: "action.startPage", icon: StartPageIcon, run: (app) => app.showStart() },
-  { id: "host.new", label: "action.newHost", icon: AddIcon, run: (app) => app.newHost() },
+  { id: "host.new", label: "action.newHost", icon: AddIcon, shortcut: { mac: "Meta+KeyN", other: "Ctrl+Shift+KeyN", global: true }, run: (app) => app.newHost() },
   { id: "folder.new", label: "folder.new", icon: NewFolderIcon, run: (app) => app.newFolder() },
   { id: "import.sshConfig", label: "action.importSshConfig", icon: ImportIcon, run: (app) => app.importSshConfig() },
   {
@@ -181,12 +181,13 @@ export const actions: Action[] = [
     run: (app) => app.openSettings("security"),
   },
   { id: "transfers.show", label: "action.transfers", icon: TransfersIcon, run: (app) => app.showTransfers() },
-  { id: "local.shell", label: "action.localShell", icon: TerminalIcon, run: (app) => app.openLocalShell() },
+  { id: "local.shell", label: "action.localShell", icon: TerminalIcon, shortcut: { mac: "Meta+KeyT", other: "Ctrl+Shift+KeyT", global: true }, run: (app) => app.openLocalShell() },
   { id: "serial.open", label: "action.serialPort", icon: SerialIcon, run: (app) => app.openSerial() },
   {
     id: "session.disconnect",
     label: "action.disconnect",
     icon: UnplugIcon,
+    shortcut: { mac: "Meta+KeyW", other: "Ctrl+Shift+KeyW", global: true },
     available: (app) => app.hasSession,
     run: (app) => app.closeTab(),
   },

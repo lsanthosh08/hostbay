@@ -14,6 +14,16 @@ const what: Record<string, MessageKey> = {
   tunnels: "sync.what.tunnel",
 };
 
+const whatFallback: Record<string, string> = {
+  proxies: "Proxy",
+  vpns: "VPN profile",
+  settings: "Settings",
+  postlogin: "Post-login action",
+  workspaces: "Workspace",
+  aiproviders: "AI provider",
+  skills: "AI skill",
+};
+
 /** Versions that lost when two computers changed the same item (R37). */
 export function SyncConflicts({ onChanged }: { onChanged?: () => void }) {
   const [items, setItems] = useState<SyncConflict[]>([]);
@@ -48,7 +58,7 @@ export function SyncConflicts({ onChanged }: { onChanged?: () => void }) {
           <li key={c.id} className="flex items-center gap-2 text-sm rounded border border-line px-3 py-2">
             <div className="flex-1 min-w-0">
               <div className="truncate">
-                {what[c.collection] ? t(what[c.collection]) : c.collection} <b>{c.label || c.itemId}</b>
+                {what[c.collection] ? t(what[c.collection]) : whatFallback[c.collection] ?? c.collection} <b>{c.label || c.itemId}</b>
               </div>
               <div className="text-xs opacity-60">
                 {t(c.kind === "purge" ? "sync.conflict.deleted" : "sync.conflict.changed", {

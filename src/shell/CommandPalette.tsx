@@ -102,7 +102,7 @@ export function CommandPalette({ app, onClose }: { app: AppCommands; onClose: ()
           run: () => a.run(app),
         })),
   ];
-  const shown = fuzzyRank(items, query, (i) => i.label).slice(0, 200);
+  const shown = fuzzyRank(items, query, (i) => `${i.label} ${i.group}`).slice(0, 200);
   // Braces: Chromium's scrollIntoView returns a promise, which React would call as a cleanup.
   useEffect(() => {
     document.getElementById(`${listId}-${at}`)?.scrollIntoView({ block: "nearest" });

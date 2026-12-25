@@ -60,7 +60,7 @@ export type Connection = {
 /** activeId while the Settings tab shows. */
 export const SETTINGS_TAB = "settings";
 /** The Settings tab's categories, in its list order. */
-export const SETTINGS_SECTIONS = ["general", "appearance", "terminal", "keyboard", "security", "keys", "proxies", "vpns", "ai", "sync", "backup", "about", "logging", "skills", "mcp"] as const;
+export const SETTINGS_SECTIONS = ["general", "appearance", "terminal", "keyboard", "security", "keys", "proxies", "vpns", "ai", "skills", "mcp", "sync", "backup", "logging", "about"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export const SECTION_LABEL: Record<SettingsSection, MessageKey> = {
   general: "settings.general",

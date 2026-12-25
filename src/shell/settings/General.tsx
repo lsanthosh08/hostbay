@@ -84,6 +84,7 @@ export function General() {
             step={10}
             value={zoom}
             aria-label={t("window.zoom")}
+            aria-valuetext={`${zoom}%`}
             onChange={(e) => zoomTo(Number(e.target.value))}
             className="zoom-slider flex-1"
           />

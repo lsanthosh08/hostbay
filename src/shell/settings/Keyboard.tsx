@@ -5,6 +5,7 @@ import { holder, platform, refusal, setKey, type KeyInput, type KeyOverrides } f
 import { t } from "../../i18n";
 import { loadSettings, setKeys, settings } from "../../state/settings";
 import { Button } from "../../ui/Button";
+import { Input } from "../../ui/Field";
 import { Kbd } from "../../ui/Kbd";
 import { useToast } from "../../ui/toast";
 import { Group, Row } from "./Group";
@@ -16,6 +17,7 @@ import { KeyRecorder } from "./KeyRecorder";
 export function Keyboard() {
   const { push } = useToast();
   const [keys, setLocal] = useState<KeyOverrides>(settings().keys ?? {});
+  const [filter, setFilter] = useState("");
   const [recording, setRecording] = useState<string | null>(null);
   // A recorded key some other action holds, waiting for Swap.
   const [clash, setClash] = useState<{ id: string; binding: string; other: Action } | null>(null);
@@ -25,6 +27,8 @@ export function Keyboard() {
   }, []);
 
   const list = editable();
+  const q = filter.trim().toLowerCase();
+  const shown = q ? list.filter((a) => t(a.label, a.vars).toLowerCase().includes(q) || a.id.toLowerCase().includes(q)) : list;
   const save = (next: KeyOverrides) =>
     setKeys(next).then(
       () => setLocal(next),
@@ -50,15 +54,23 @@ export function Keyboard() {
 
   return (
     <Group title={t("settings.shortcuts")} description={t("settings.shortcutsHint")}>
-      {list.some((a) => changed(a.id)) && (
-        <div>
+      <div className="flex flex-wrap items-center gap-2 max-w-2xl">
+        <Input
+          type="search"
+          aria-label="Filter shortcuts"
+          placeholder="Filter shortcuts…"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className="w-64 h-8 text-xs"
+        />
+        {list.some((a) => changed(a.id)) && (
           <Button size="sm" onClick={() => save(Object.keys(keys).reduce((k, id) => setKey(k, id, platform, null), keys))}>
             {t("keys.resetAll")}
           </Button>
-        </div>
-      )}
+        )}
+      </div>
       <ul className="flex flex-col max-w-2xl">
-        {list.map((a) => (
+        {shown.map((a) => (
           <Row
             key={a.id}
             actions={
@@ -86,6 +98,11 @@ export function Keyboard() {
                   >
                     {t("keys.change")}
                   </Button>
+                  {keysFor(a.id) && (
+                    <Button size="sm" variant="ghost" onClick={() => save(setKey(keys, a.id, platform, ""))}>
+                      Unbind
+                    </Button>
+                  )}
                   {changed(a.id) && (
                     <Button size="sm" variant="ghost" onClick={() => save(setKey(keys, a.id, platform, null))}>
                       {t("keys.reset")}

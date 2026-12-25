@@ -83,7 +83,6 @@ export function Tabs<T extends string>({
                 size="sm"
                 label={t("common.closeTab")}
                 icon={CloseIcon}
-                tabIndex={-1}
                 className="-mr-1.5"
                 onClick={(e) => {
                   e.stopPropagation();

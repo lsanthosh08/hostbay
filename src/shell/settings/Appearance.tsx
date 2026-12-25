@@ -187,6 +187,7 @@ export function Appearance() {
               step={5}
               value={s.backgroundOpacity || 30}
               aria-label={t("appearance.background.opacity")}
+              aria-valuetext={`${s.backgroundOpacity || 30}%`}
               onChange={(e) => save({ backgroundOpacity: Number(e.target.value) })}
               className="zoom-slider flex-1"
             />
