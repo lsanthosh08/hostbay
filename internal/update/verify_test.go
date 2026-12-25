@@ -82,6 +82,27 @@ func TestVerifyRefusesPrereleaseUnlessChosen(t *testing.T) {
 	}
 }
 
+func TestNewerThanPreRelease(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"1.3.0-rc10", "1.3.0-rc9", true},
+		{"1.3.0-rc9", "1.3.0-rc10", false},
+		{"1.3.0-rc.10", "1.3.0-rc.9", true},
+		{"1.3.0-rc.9", "1.3.0-rc.10", false},
+		{"1.3.0", "1.3.0-rc10", true},
+		{"1.3.0-rc10", "1.3.0", false},
+		{"1.3.0-beta.1", "1.3.0-alpha.9", true},
+		{"1.3.0-1", "1.3.0-alpha", false},
+	} {
+		got, err := newerThan(c.a, c.b)
+		if err != nil || got != c.want {
+			t.Errorf("newerThan(%q, %q) = %v, %v; want %v", c.a, c.b, got, err, c.want)
+		}
+	}
+}
+
 func TestVerifyRefusesAnotherOSOrArch(t *testing.T) {
 	pub, priv := newKey(t)
 	m, sig := sign(t, priv, Manifest{Version: "1.1.0", Assets: []Asset{
