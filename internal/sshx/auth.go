@@ -64,7 +64,13 @@ func authMethods(i int, h Hop) (methods []ssh.AuthMethod, done func(), err error
 		methods = append(methods, ssh.PublicKeys(s))
 	}
 	if h.Auth.Password != "" {
-		methods = append(methods, ssh.Password(h.Auth.Password))
+		methods = append(methods,
+			ssh.Password(h.Auth.Password),
+			// Some SSH servers disable plain "password" auth and ask via PAM
+			// keyboard-interactive instead. Only answer a single hidden prompt
+			// that asks for a password so OTP/2FA challenges are never fed it.
+			ssh.KeyboardInteractive(keyboardInteractivePassword(h.Auth.Password)),
+		)
 	}
 	if len(methods) == 0 {
 		return nil, nil, apperr.New(apperr.SecretNeeded, "A password is needed for "+h.User+"@"+h.Host).
@@ -73,21 +79,65 @@ func authMethods(i int, h Hop) (methods []ssh.AuthMethod, done func(), err error
 	return methods, done, nil
 }
 
+func keyboardInteractivePassword(password string) ssh.KeyboardInteractiveChallenge {
+	return func(_, _ string, questions []string, echos []bool) ([]string, error) {
+		if len(questions) == 0 {
+			return nil, nil
+		}
+		if len(questions) == 1 && !echos[0] && strings.Contains(strings.ToLower(questions[0]), "password") {
+			return []string{password}, nil
+		}
+		return make([]string, len(questions)), errors.New("unsupported keyboard-interactive prompt")
+	}
+}
+
+func expandKeyPath(path string) (string, error) {
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(home, rest), nil
+	}
+	return path, nil
+}
+
+// loadUserCert loads an OpenSSH user certificate matching "<keyPath>-cert.pub"
+// if present, returning nil when no companion certificate file exists.
+func loadUserCert(keyPath string) (*ssh.Certificate, error) {
+	data, err := os.ReadFile(keyPath + "-cert.pub")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read certificate: %w", err)
+	}
+	pub, _, _, _, err := ssh.ParseAuthorizedKey(data)
+	if err != nil {
+		return nil, fmt.Errorf("parse certificate: %w", err)
+	}
+	cert, ok := pub.(*ssh.Certificate)
+	if !ok {
+		return nil, errors.New("companion -cert.pub file is not an SSH certificate")
+	}
+	if cert.CertType != ssh.UserCert {
+		return nil, errors.New("companion -cert.pub file is not a user certificate")
+	}
+	return cert, nil
+}
+
 // loadSigner parses a's private key. RSA keys sign with rsa-sha2-512 or
-// rsa-sha2-256 only, never SHA-1 ssh-rsa.
+// rsa-sha2-256 only, never SHA-1 ssh-rsa. If KeyPath has a matching
+// "<KeyPath>-cert.pub" user certificate, the signer presents it.
 func loadSigner(a Auth) (ssh.Signer, error) {
 	data := a.Key
+	var resolvedPath string
 	if len(data) == 0 {
-		path := a.KeyPath
-		if rest, ok := strings.CutPrefix(path, "~/"); ok {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return nil, err
-			}
-			path = filepath.Join(home, rest)
-		}
 		var err error
-		if data, err = os.ReadFile(path); err != nil {
+		if resolvedPath, err = expandKeyPath(a.KeyPath); err != nil {
+			return nil, err
+		}
+		if data, err = os.ReadFile(resolvedPath); err != nil {
 			return nil, fmt.Errorf("read key: %w", err)
 		}
 	}
@@ -117,12 +167,24 @@ func loadSigner(a Auth) (ssh.Signer, error) {
 	if err != nil {
 		return nil, err
 	}
-	if signer.PublicKey().Type() != ssh.KeyAlgoRSA {
-		return signer, nil
+	if signer.PublicKey().Type() == ssh.KeyAlgoRSA {
+		as, ok := signer.(ssh.AlgorithmSigner)
+		if !ok {
+			return nil, errors.New("RSA key cannot choose its signature algorithm")
+		}
+		signer, err = ssh.NewSignerWithAlgorithms(as, []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256})
+		if err != nil {
+			return nil, err
+		}
 	}
-	as, ok := signer.(ssh.AlgorithmSigner)
-	if !ok {
-		return nil, errors.New("RSA key cannot choose its signature algorithm")
+	if resolvedPath != "" && !isPPK(data) {
+		cert, err := loadUserCert(resolvedPath)
+		if err != nil {
+			return nil, err
+		}
+		if cert != nil {
+			return ssh.NewCertSigner(cert, signer)
+		}
 	}
-	return ssh.NewSignerWithAlgorithms(as, []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256})
+	return signer, nil
 }
