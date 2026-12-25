@@ -157,17 +157,34 @@ function renderBlocks(text: string, key: number): ReactNode {
   );
 }
 
+function CodeBlock({ text }: { text: string }) {
+  return createElement(
+    "div",
+    { className: "my-1.5 rounded-control bg-raised border border-line overflow-hidden" },
+    createElement(
+      "div",
+      { className: "flex justify-end px-2 py-1 border-b border-line/60" },
+      createElement(
+        "button",
+        {
+          type: "button",
+          className: "text-xs px-1.5 py-0.5 rounded-chip bg-control-bg hover:bg-control-hover text-muted hover:text-fg",
+          onClick: () => navigator.clipboard?.writeText(text).catch(() => {}),
+        },
+        "Copy"
+      )
+    ),
+    createElement("pre", { className: "p-2 font-mono text-xs whitespace-pre-wrap break-all allow-select" }, text)
+  );
+}
+
 /** Model text with its code blocks and light Markdown, as React elements
  *  only: nothing the model writes becomes HTML. */
 export function RichText({ text }: { text: string }) {
   return createElement(
     Fragment,
     null,
-    splitFences(text).map((s, i) =>
-      s.code
-        ? createElement("pre", { key: i, className: "my-1.5 p-2 rounded-control bg-raised font-mono text-xs whitespace-pre-wrap break-all allow-select" }, s.text)
-        : renderBlocks(s.text, i)
-    )
+    splitFences(text).map((s, i) => (s.code ? createElement(CodeBlock, { key: i, text: s.text }) : renderBlocks(s.text, i)))
   );
 }
 

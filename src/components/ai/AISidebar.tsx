@@ -8,6 +8,7 @@ import { EmptyState } from "../../ui/EmptyState";
 import { IconButton } from "../../ui/IconButton";
 import { AIIcon, CloseIcon, MaximizeIcon, RestoreSizeIcon, StopIcon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
+import { Textarea } from "../../ui/Textarea";
 import { useToast } from "../../ui/toast";
 import { conversations, isSuperseded } from "./conversation";
 import { errorHint, initialChat, reduce, RichText, type Chat, type ChatAction, type Item } from "./messages";
@@ -330,7 +331,7 @@ export function AISidebar({ hidden, onClose, onSettings }: { hidden: boolean; on
               </p>
             )}
             {matches.length > 0 && <SlashMenu matches={matches} active={Math.min(slash.active, matches.length - 1)} onPick={pick} />}
-            <textarea
+            <Textarea
               aria-label={t("ai.message")}
               aria-describedby="ai-slash-hint"
               aria-controls={matches.length ? "ai-slash-menu" : undefined}
@@ -367,7 +368,7 @@ export function AISidebar({ hidden, onClose, onSettings }: { hidden: boolean; on
                   send();
                 }
               }}
-              className="w-full resize-none rounded-control border border-control bg-control-bg p-2 text-sm"
+              className="w-full resize-none text-sm"
             />
             <p id="ai-slash-hint" className="text-xs text-muted">
               {t("ai.slash.hint")}
@@ -417,6 +418,24 @@ const RESULT: Record<string, Parameters<typeof t>[0]> = {
   saved: "ai.result.saved",
 };
 
+function CopyBtn({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="text-xs px-1.5 py-0.5 rounded-chip bg-control-bg hover:bg-control-hover text-muted hover:text-fg"
+      onClick={() => {
+        navigator.clipboard?.writeText(text).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1200);
+        }, () => {});
+      }}
+    >
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
 function Entry({ item }: { item: Item }) {
   switch (item.kind) {
     case "user":
@@ -431,7 +450,10 @@ function Entry({ item }: { item: Item }) {
       const r = item.result;
       return (
         <div className="rounded-control border border-line p-2 flex flex-col gap-1">
-          <p className="text-xs text-muted">{item.host ? t("ai.commandOn", { host: item.host }) : t("ai.command")}</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted">{item.host ? t("ai.commandOn", { host: item.host }) : t("ai.command")}</p>
+            <CopyBtn text={item.command} />
+          </div>
           <pre className="font-mono text-xs whitespace-pre-wrap break-all allow-select">{item.command}</pre>
           {r ? (
             <>
@@ -448,7 +470,10 @@ function Entry({ item }: { item: Item }) {
       const r = item.result;
       return (
         <div className="rounded-control border border-line p-2 flex flex-col gap-1">
-          <p className="text-xs text-muted">{t(item.replaces ? "ai.skillReplaces" : "ai.skillProposed", { name: `/${item.name}` })}</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted">{t(item.replaces ? "ai.skillReplaces" : "ai.skillProposed", { name: `/${item.name}` })}</p>
+            <CopyBtn text={item.body} />
+          </div>
           <pre className="max-h-60 overflow-auto font-mono text-xs whitespace-pre-wrap break-words allow-select">{item.body}</pre>
           <p className={`text-xs ${!r || r.state === "saved" ? "text-muted" : "text-warning"}`}>
             {r ? t(RESULT[r.state] ?? "ai.result.other", { state: r.state }) : t("ai.result.waitingSkill")}
