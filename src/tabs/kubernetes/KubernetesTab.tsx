@@ -5,6 +5,8 @@ import { t } from "../../i18n";
 import { useSessions, type Connection } from "../../state/sessions";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
+import { Input } from "../../ui/Field";
+import { SearchIcon } from "../../ui/icons";
 import { Spinner } from "../../ui/kit";
 import { usePrompt } from "../../ui/prompt";
 import { Select } from "../../ui/Select";
@@ -33,6 +35,7 @@ export function KubernetesTab({ conn }: { conn: Connection }) {
   const [namespace, setNamespace] = useState(info.namespace);
   const [namespaces, setNamespaces] = useState<string[]>([]);
   const [shell, setShell] = useState(SHELLS[0]);
+  const [filter, setFilter] = useState("");
   const [page, setPage] = useState<ListPage>({ key: "", items: [], cont: "", loading: true });
   const [metrics, setMetrics] = useState<K8sMetrics | null>(null);
   const [logs, setLogs] = useState<{ pod: string; container: string; namespace: string } | null>(null);
@@ -40,7 +43,11 @@ export function KubernetesTab({ conn }: { conn: Connection }) {
   const [applying, setApplying] = useState(false);
   const ns = clusterScoped(kind) ? "" : namespace;
   const key = listKey(kind, ns);
-  const rows = rowsFor(page, key);
+  const rawRows = rowsFor(page, key);
+  const q = filter.trim().toLowerCase();
+  const rows = q
+    ? rawRows.filter((it) => `${it.name} ${it.namespace ?? ""} ${it.status ?? ""}`.toLowerCase().includes(q))
+    : rawRows;
   // Bumped per load; an answer that is no longer the latest is dropped, so
   // a slow list of the kind or namespace just left never replaces this one.
   const seq = useRef(0);
@@ -149,6 +156,17 @@ export function KubernetesTab({ conn }: { conn: Connection }) {
             <option key={s}>{s}</option>
           ))}
         </Select>
+        <div className="relative w-44">
+          <SearchIcon className="size-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
+          <Input
+            type="search"
+            aria-label="Filter resources"
+            placeholder="Filter…"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            className="w-full h-8 pl-8 text-xs"
+          />
+        </div>
         <Button size="sm" onClick={() => load("")}>
           {t("kubernetes.refresh")}
         </Button>
@@ -163,6 +181,7 @@ export function KubernetesTab({ conn }: { conn: Connection }) {
         {page.loading && <Spinner />}
         {page.error && <span className="text-danger allow-select break-words">{page.error}</span>}
         {(kind === "pods" || kind === "nodes") && metrics && !metrics.installed && <span className="text-muted">{t("kubernetes.metricsMissing")}</span>}
+        {q && <span className="text-muted">{rows.length} / {rawRows.length} shown</span>}
       </div>
       <div className="flex-1 min-h-0 overflow-auto">
         <ResourceList kind={kind} items={rows} allNamespaces={!clusterScoped(kind) && !namespace} usage={usage} onAction={act} />
@@ -176,8 +195,17 @@ export function KubernetesTab({ conn }: { conn: Connection }) {
       </div>
       {logs && <LogView clusterId={clusterId} namespace={logs.namespace} pod={logs.pod} container={logs.container} onClose={() => setLogs(null)} />}
       {shown && (
-        <Dialog title={shown.title} onClose={() => setShown(null)} size="xl">
-          <pre className="text-xs font-mono whitespace-pre-wrap break-all allow-select">{shown.text}</pre>
+        <Dialog title={shown.title} onClose={() => setShown(null)} size="xl" bodyClassName="flex flex-col gap-3 p-4 min-h-0">
+          <div className="flex justify-end">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => navigator.clipboard.writeText(shown.text).then(() => push("success", "Copied"), () => {})}
+            >
+              Copy
+            </Button>
+          </div>
+          <pre className="text-xs font-mono whitespace-pre-wrap break-all allow-select overflow-auto">{shown.text}</pre>
         </Dialog>
       )}
       {applying && <ApplyDialog info={info} namespace={namespace} onClose={() => setApplying(false)} onApplied={() => load("")} />}
