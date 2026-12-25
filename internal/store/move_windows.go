@@ -32,7 +32,14 @@ func checkFolder(dir string) error {
 		return err
 	}
 	if !owner.Equals(me) {
-		return fmt.Errorf("%s belongs to another account", dir)
+		admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+		if err != nil || !owner.Equals(admins) {
+			return fmt.Errorf("%s belongs to another account", dir)
+		}
+		member, err := windows.GetCurrentProcessToken().IsMember(admins)
+		if err != nil || !member {
+			return fmt.Errorf("%s belongs to another account", dir)
+		}
 	}
 	return nil
 }

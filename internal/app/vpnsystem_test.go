@@ -30,13 +30,30 @@ import (
 	"hostbay/internal/vpn/vpntest"
 )
 
-// tempSockBase keeps Unix socket paths short on macOS while using the OS temp
-// folder on Windows, where /tmp does not exist.
-func tempSockBase() string {
+// listenFakeMgmt opens a fake OpenVPN management interface in the shape
+// mgmtNetwork expects: loopback TCP on Windows, a short Unix socket elsewhere.
+func listenFakeMgmt(t *testing.T, prefix string) (net.Listener, string) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
-		return ""
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		return ln, ln.Addr().String()
 	}
-	return "/tmp"
+	dir, err := os.MkdirTemp("/tmp", prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "m.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	return ln, sock
 }
 
 // fakeTunnels is hostbay-netd's tunnel side: it records each start and stop
@@ -114,17 +131,7 @@ func loopback(t *testing.T) string {
 // and records every command after that.
 func fakeManagement(t *testing.T, local string) (netd.Msg, chan string, chan []string) {
 	t.Helper()
-	dir, err := os.MkdirTemp(tempSockBase(), "mg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "m.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { ln.Close() })
+	ln, sock := listenFakeMgmt(t, "mg")
 	later, creds := make(chan string, 8), make(chan []string, 1)
 	go func() {
 		c, err := ln.Accept()
@@ -222,17 +229,7 @@ func TestOpenVPNConnectsThroughTheHelperAndManagement(t *testing.T) {
 func TestOpenVPNStaticChallengeWaitsForTheCode(t *testing.T) {
 	e := newVPNEnv(t, vpntest.OK)
 	f := useTunnels(e.svc)
-	dir, err := os.MkdirTemp(tempSockBase(), "mg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "m.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { ln.Close() })
+	ln, sock := listenFakeMgmt(t, "mg")
 	sent := make(chan string, 1)
 	go func() {
 		c, err := ln.Accept()
@@ -280,17 +277,7 @@ func TestOpenVPNThatNeverConnectsFails(t *testing.T) {
 	t.Cleanup(func() { openvpnConnectWait = old })
 	e := newVPNEnv(t, vpntest.OK)
 	f := useTunnels(e.svc)
-	dir, err := os.MkdirTemp(tempSockBase(), "mg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "m.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { ln.Close() })
+	ln, sock := listenFakeMgmt(t, "mg")
 	go func() {
 		if c, err := ln.Accept(); err == nil {
 			defer c.Close()
@@ -299,7 +286,7 @@ func TestOpenVPNThatNeverConnectsFails(t *testing.T) {
 	}()
 	f.reply = func(netd.Msg) (netd.Msg, error) { return netd.Msg{Mgmt: sock}, nil }
 	v := saveOpenVPN(t, e.svc)
-	_, err = e.svc.ConnectVPN(context.Background(), v.ID)
+	_, err := e.svc.ConnectVPN(context.Background(), v.ID)
 	if err == nil || !strings.Contains(err.Error(), "did not connect") {
 		t.Fatalf("err %v", err)
 	}

@@ -8,8 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -72,16 +70,7 @@ func useAWS(t *testing.T, e *vpnEnv) (*fakeAWS, *fakeTunnels) {
 }
 
 func (a *fakeAWS) reply(m netd.Msg) (netd.Msg, error) {
-	dir, err := os.MkdirTemp(tempSockBase(), "aws")
-	if err != nil {
-		return netd.Msg{}, err
-	}
-	a.t.Cleanup(func() { os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "m.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		return netd.Msg{}, err
-	}
+	ln, sock := listenFakeMgmt(a.t, "aws")
 	a.mu.Lock()
 	a.runs++
 	n := a.runs

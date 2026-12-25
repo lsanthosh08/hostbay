@@ -737,5 +737,5 @@ func KeyPath(p string) string {
 	if !filepath.IsAbs(p) || strings.IndexFunc(p, unicode.IsControl) >= 0 {
 		return ""
 	}
-	return p
+	return filepath.FromSlash(p)
 }

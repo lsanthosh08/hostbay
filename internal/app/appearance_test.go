@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -63,8 +64,10 @@ func TestBackgroundCopiesAValidImage(t *testing.T) {
 	if len(copies) != 1 {
 		t.Fatalf("backgrounds/ holds %v", copies)
 	}
-	if fi, _ := os.Stat(copies[0]); fi.Mode().Perm() != 0o600 {
-		t.Errorf("copy mode = %v", fi.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		if fi, _ := os.Stat(copies[0]); fi.Mode().Perm() != 0o600 {
+			t.Errorf("copy mode = %v", fi.Mode().Perm())
+		}
 	}
 
 	// Picking again replaces the copy; clearing removes it.

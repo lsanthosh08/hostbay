@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -307,6 +308,9 @@ func TestTestProviderMakesOneRealCallAfterConsent(t *testing.T) {
 // A program refused because others could change it says so, and names the
 // folder, so the person can fix it.
 func TestARefusalForSharedAccessSaysWhatToChange(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX chmod 0o775 group-write check")
+	}
 	e := newClaudeEnv(t)
 	id := e.add(t)
 	f := claudetest.Install(t, claudetest.Script{Auth: signedIn})

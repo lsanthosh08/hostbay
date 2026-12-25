@@ -54,7 +54,7 @@ func Import(t *testing.T, st *store.Store, v *secrets.Vault, res importer.Result
 func NoSecrets(t *testing.T, dir string, secrets ...string) {
 	t.Helper()
 	err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() {
+		if err != nil || e.IsDir() || e.Name() == "hostbay.lock" {
 			return err
 		}
 		b, err := os.ReadFile(p)
