@@ -265,7 +265,7 @@ func main() {
 		Height:           820,
 		MinWidth:         900,
 		MinHeight:        600,
-		BackgroundColour: application.NewRGB(23, 23, 25), // dark --ground, src/styles.css
+		BackgroundColour: application.NewRGB(17, 20, 23), // dark --ground, src/styles.css
 		URL:              "/",
 		// Files dropped on an element marked data-file-drop-target (the VPN
 		// list) reach the UI by path, which a web drop event does not give.

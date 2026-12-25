@@ -12,14 +12,14 @@
          allowed (KTD19). Stripped in `vite dev` (vite.config.ts). -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'sha256-lYEK4eYiBgJlSN+4QQIjAdzNND39RSjuXyWC8ROAdsI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+      content="default-src 'self'; script-src 'self' 'sha256-2D9nHlanJTEHT0Dj6CZcRbhiJK1Gqu2VhZNLStxoE/Y='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
     />
     <!-- Apply the saved theme and its ground colour BEFORE the app renders, so
          there's no flash while Vite/React load. The colours repeat each
          theme's --ground in src/styles.css (src/theme/theme.test.ts checks). -->
     <script>
       (function () {
-        var ground = { dark: "#171719", light: "#f8fafc", "deep-blue": "#0b1426" };
+        var ground = { dark: "#111417", light: "#f2f4f5", "deep-blue": "#0b1426" };
         var t = localStorage.getItem("theme");
         if (!Object.prototype.hasOwnProperty.call(ground, t)) t = "dark";
         var root = document.documentElement;
