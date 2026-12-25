@@ -4,6 +4,7 @@ import type { DirEntry } from "../../api";
 import { t } from "../../i18n";
 import { useTransferActions, useTransferLanded } from "../../state/transfers";
 import { Button, focusRing } from "../../ui/Button";
+import { Checkbox } from "../../ui/Checkbox";
 import { useContextMenu } from "../../ui/contextmenu";
 import { EmptyState } from "../../ui/EmptyState";
 import { Input } from "../../ui/Field";
@@ -18,6 +19,7 @@ import {
   NewFolderIcon,
   ParentFolderIcon,
   RefreshIcon,
+  SearchIcon,
 } from "../../ui/icons";
 import { Spinner } from "../../ui/kit";
 import { usePrompt } from "../../ui/prompt";
@@ -27,7 +29,7 @@ import { humanSize, joinPath, parentPath } from "./paths";
 /** The pane across from this one, where Copy sends the selection. */
 export type OtherPane = { source: string; cwd: string; name: string; side: "left" | "right" };
 
-const byName = (a: DirEntry, b: DirEntry) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1);
+type SortKey = "name" | "size" | "mtime";
 
 /**
  * One side of the Files view: a folder of any transfer source (this
@@ -67,6 +69,10 @@ export function FilePane({
   cwdRef.current = cwd;
   const [pathInput, setPathInput] = useState("");
   const [entries, setEntries] = useState<DirEntry[]>([]);
+  const [filter, setFilter] = useState("");
+  const [showHidden, setShowHidden] = useState(true);
+  const [sortBy, setSortBy] = useState<SortKey>("name");
+  const [sortAsc, setSortAsc] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -81,7 +87,7 @@ export function FilePane({
       try {
         const res = await api.transferList(source, path);
         if (my !== seq.current) return;
-        setEntries(res.sort(byName));
+        setEntries(res);
         setCwd(path);
         setPathInput(path);
         setSelected(new Set());
@@ -163,7 +169,24 @@ export function FilePane({
   };
 
   const CopyIcon = other?.side === "left" ? CopyLeftIcon : CopyRightIcon;
-  const allOn = entries.length > 0 && selected.size === entries.length;
+  const toggleSort = (key: SortKey) => {
+    if (sortBy === key) setSortAsc((a) => !a);
+    else {
+      setSortBy(key);
+      setSortAsc(true);
+    }
+  };
+  const q = filter.trim().toLowerCase();
+  const visibleEntries = entries
+    .filter((e) => (showHidden || !e.name.startsWith(".")) && (!q || e.name.toLowerCase().includes(q)))
+    .sort((a, b) => {
+      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+      const d = sortAsc ? 1 : -1;
+      if (sortBy === "size") return (a.size - b.size) * d;
+      if (sortBy === "mtime") return (a.mtime - b.mtime) * d;
+      return a.name.localeCompare(b.name) * d;
+    });
+  const allOn = visibleEntries.length > 0 && visibleEntries.every((e) => selected.has(e.path));
 
   return (
     <section aria-label={label} className="panel rounded-card flex flex-col min-h-0 min-w-0">
@@ -196,7 +219,7 @@ export function FilePane({
         <IconButton label={t("files.refresh")} icon={RefreshIcon} onClick={() => list(cwd)} />
         <IconButton label={t("files.newFolder")} icon={NewFolderIcon} disabled={!cwd} onClick={newFolder} />
       </div>
-      <div className="px-3 pb-2 flex items-center gap-2 shrink-0 min-h-9">
+      <div className="px-3 pb-2 flex flex-wrap items-center gap-2 shrink-0 min-h-9">
         {other && (
           <Button size="sm" variant="primary" icon={CopyIcon} disabled={!picked.length} onClick={() => copy(picked)}>
             {t("files.copyTo", { name: other.name })}
@@ -208,9 +231,26 @@ export function FilePane({
         <Button size="sm" variant="ghost" icon={DeleteIcon} disabled={!picked.length} onClick={() => remove(picked)}>
           {t("files.delete")}
         </Button>
-        <span className="ml-auto text-xs text-muted tabular-nums" aria-live="polite">
-          {picked.length ? t("files.selected", { n: picked.length }) : ""}
-        </span>
+        <div className="relative w-32 ml-auto">
+          <SearchIcon className="size-3.5 text-muted absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
+          <Input
+            type="search"
+            aria-label="Filter files"
+            placeholder="Filter…"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            className="w-full h-7 pl-7 text-xs"
+          />
+        </div>
+        <label className="flex items-center gap-1 text-xs text-muted cursor-pointer" title="Show dotfiles">
+          <Checkbox checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} />
+          .*
+        </label>
+        {picked.length > 0 && (
+          <span className="text-xs text-muted tabular-nums" aria-live="polite">
+            {t("files.selected", { n: picked.length })}
+          </span>
+        )}
       </div>
       <div className="flex-1 min-h-0 overflow-auto border-t border-line">
         {error ? (
@@ -224,28 +264,39 @@ export function FilePane({
           <div className="flex items-center justify-center h-32">
             <Spinner />
           </div>
-        ) : entries.length === 0 ? (
-          <EmptyState icon={FolderIcon}>{t("files.empty")}</EmptyState>
+        ) : visibleEntries.length === 0 ? (
+          <EmptyState icon={FolderIcon}>{entries.length === 0 ? t("files.empty") : "No files match filter"}</EmptyState>
         ) : (
           <table className="w-full table-fixed text-sm" aria-busy={loading}>
             <thead className="sticky top-0 bg-surface text-left text-xs text-muted">
               <tr>
                 <th className="w-9 px-3 py-1.5">
-                  <input
-                    type="checkbox"
-                    className="accent-accent size-4 align-middle"
+                  <Checkbox
                     aria-label={t("files.selectAll")}
+                    className="align-middle"
                     checked={allOn}
-                    onChange={(e) => setSelected(new Set(e.target.checked ? entries.map((x) => x.path) : []))}
+                    onChange={(e) => setSelected(new Set(e.target.checked ? visibleEntries.map((x) => x.path) : []))}
                   />
                 </th>
-                <th className="px-2 py-1.5 font-medium">{t("files.name")}</th>
-                <th className="w-20 px-2 py-1.5 font-medium text-right">{t("files.size")}</th>
-                <th className="w-40 px-2 py-1.5 font-medium hidden xl:table-cell">{t("files.modified")}</th>
+                <th className="px-2 py-1.5 font-medium">
+                  <button type="button" className="hover:text-fg" onClick={() => toggleSort("name")}>
+                    {t("files.name")} {sortBy === "name" ? (sortAsc ? "↑" : "↓") : ""}
+                  </button>
+                </th>
+                <th className="w-20 px-2 py-1.5 font-medium text-right">
+                  <button type="button" className="hover:text-fg" onClick={() => toggleSort("size")}>
+                    {t("files.size")} {sortBy === "size" ? (sortAsc ? "↑" : "↓") : ""}
+                  </button>
+                </th>
+                <th className="w-40 px-2 py-1.5 font-medium hidden xl:table-cell">
+                  <button type="button" className="hover:text-fg" onClick={() => toggleSort("mtime")}>
+                    {t("files.modified")} {sortBy === "mtime" ? (sortAsc ? "↑" : "↓") : ""}
+                  </button>
+                </th>
               </tr>
             </thead>
             <tbody>
-              {entries.map((e) => {
+              {visibleEntries.map((e) => {
                 const Icon = e.isDir ? FolderIcon : FileIcon;
                 const opens = e.isDir || !!onOpenFile;
                 return (
@@ -265,10 +316,9 @@ export function FilePane({
                     }}
                   >
                     <td className="px-3 py-1">
-                      <input
-                        type="checkbox"
-                        className="accent-accent size-4 align-middle"
+                      <Checkbox
                         aria-label={t("files.select", { name: e.name })}
+                        className="align-middle"
                         checked={selected.has(e.path)}
                         onChange={(ev) => toggle(e.path, ev.target.checked)}
                       />
