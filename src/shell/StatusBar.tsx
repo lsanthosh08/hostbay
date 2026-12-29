@@ -39,7 +39,15 @@ export function useSyncState(refresh: unknown): SyncState {
   return syncState(status);
 }
 
-const item = "inline-flex items-center gap-1.5 px-2 h-full hover:bg-hover hover:text-fg";
+const SYNC_DOT: Record<SyncState, string> = {
+  off: "",
+  on: "bg-success",
+  paused: "bg-warning",
+  conflicts: "bg-warning",
+  error: "bg-danger",
+};
+
+const item = "inline-flex items-center gap-1.5 px-2.5 h-full border-l border-line/60 hover:bg-hover hover:text-fg transition-colors";
 
 /** The bottom line: the active session, running tunnels, transfers (U17)
  *  and sync. */
@@ -49,7 +57,7 @@ export function StatusBar({ sync, onTunnels, onSync }: { sync: SyncState; onTunn
   const { open: transfersOpen, active: moving, waiting } = useTransfersPanel();
   const { setOpen: setTransfersOpen } = useTransferActions();
   return (
-    <footer className="h-6 shrink-0 flex items-center text-xs text-muted border-t border-line panel">
+    <footer className="h-6 shrink-0 flex items-center text-[11px] text-muted border-t border-line bg-surface">
       <span className="flex items-center gap-1.5 px-3 min-w-0">
         {active ? (
           <>
@@ -62,13 +70,13 @@ export function StatusBar({ sync, onTunnels, onSync }: { sync: SyncState; onTunn
         )}
       </span>
       <span className="flex-1" />
-      <button className={item} onClick={onTunnels}>
+      <button className={`${item} ${tunnels > 0 ? "text-accent font-medium" : ""}`} onClick={onTunnels}>
         <TunnelIcon className="size-3.5" aria-hidden />
         {t("statusBar.tunnels", { n: tunnels })}
       </button>
       {/* A task waiting on a conflict says so here until it is answered. */}
       <button
-        className={`${item} ${waiting ? "text-warning" : ""}`}
+        className={`${item} ${waiting ? "text-warning font-medium" : moving > 0 ? "text-accent font-medium" : ""}`}
         aria-expanded={transfersOpen}
         onClick={() => setTransfersOpen(!transfersOpen)}
       >
@@ -77,6 +85,7 @@ export function StatusBar({ sync, onTunnels, onSync }: { sync: SyncState; onTunn
       </button>
       <button className={item} onClick={onSync}>
         <SyncIcon className="size-3.5" aria-hidden />
+        {SYNC_DOT[sync] && <span className={`size-1.5 rounded-full ${SYNC_DOT[sync]}`} aria-hidden />}
         {syncLabel(sync)}
       </button>
     </footer>

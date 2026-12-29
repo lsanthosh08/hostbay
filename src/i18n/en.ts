@@ -68,6 +68,8 @@ export const en = {
   "session.x11Desktop": "X11 desktop on {address}",
 
   "shell.resizePanel": "Side panel width",
+  "shell.toggleSidebar": "Toggle side panel",
+  "hosts.allHosts": "All hosts",
 
   "statusBar.noSession": "No session",
   "statusBar.tunnels": "{n} tunnels running",
@@ -225,6 +227,8 @@ export const en = {
   "start.quickConnect": "Quick connect",
   "start.quickConnectHint": "Type a host name and press Enter",
   "start.more": "More ways to connect",
+  "start.openSessions": "Open sessions",
+  "start.connect": "Connect",
 
   "tunnels.add": "Add tunnel",
   "tunnels.empty.title": "No tunnels yet",
@@ -840,6 +844,11 @@ export const en = {
   "proxyForm.error.password": "The password is limited to 255 bytes, with no line breaks.",
 
   "settings.title": "Settings",
+  "settings.search": "Filter settings…",
+  "settings.group.workspace": "Workspace",
+  "settings.group.connections": "Connections & Security",
+  "settings.group.ai": "AI & Extensions",
+  "settings.group.system": "Data & System",
   "settings.general": "General",
   "settings.terminal": "Terminal",
   "settings.keyboard": "Keyboard",

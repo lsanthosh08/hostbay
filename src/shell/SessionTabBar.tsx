@@ -5,7 +5,7 @@ import { useVpns } from "../state/vpns";
 import { SETTINGS_TAB, activeTab, connLabel, tabsOf, useSessions, vpnTabNote, type Connection } from "../state/sessions";
 import { useContextMenu } from "../ui/contextmenu";
 import { IconButton } from "../ui/IconButton";
-import { AddIcon, CommandIcon, ExpandedIcon, SettingsIcon, WorkspaceIcon } from "../ui/icons";
+import { AddIcon, CommandIcon, ExpandedIcon, SettingsIcon, SidePanelIcon, WorkspaceIcon } from "../ui/icons";
 import { Kbd } from "../ui/Kbd";
 import { StatusDot } from "../ui/StatusDot";
 import { Tabs, type TabItem } from "../ui/Tabs";
@@ -14,7 +14,17 @@ import { sessionIcon } from "./kindIcon";
 /** One tab per session, or per split tab (R65): kind icon, status dot (with
  *  its words while it is not live), close, drag to reorder or into a pane,
  *  and a menu listing every tab. A split tab shows its focused pane's state. */
-export function SessionTabBar({ onStart, onPalette }: { onStart: () => void; onPalette: () => void }) {
+export function SessionTabBar({
+  onStart,
+  onPalette,
+  panelOpen,
+  onTogglePanel,
+}: {
+  onStart: () => void;
+  onPalette: () => void;
+  panelOpen?: boolean;
+  onTogglePanel?: () => void;
+}) {
   const state = useSessions();
   const { sessions, activate, disconnect, move, settings, showSettings, layouts } = state;
   const { vpns, states } = useVpns();
@@ -54,7 +64,18 @@ export function SessionTabBar({ onStart, onPalette }: { onStart: () => void; onP
   };
 
   return (
-    <div className="h-10 shrink-0 flex items-end gap-1 pl-2 pr-1 border-b border-line">
+    <div className="h-10 shrink-0 flex items-end gap-1 pl-1.5 pr-2 bg-ground border-b border-line">
+      {onTogglePanel && (
+        <div className="self-center pr-0.5 shrink-0">
+          <IconButton
+            label={t("shell.toggleSidebar")}
+            icon={SidePanelIcon}
+            aria-pressed={panelOpen}
+            onClick={onTogglePanel}
+            className={panelOpen ? "text-fg" : "text-muted"}
+          />
+        </div>
+      )}
       <div ref={strip} className="min-w-0 overflow-x-auto overflow-y-hidden flex-1 flex items-end [scrollbar-width:none]">
         <Tabs
           label={t("tabs.label")}
@@ -92,7 +113,7 @@ export function SessionTabBar({ onStart, onPalette }: { onStart: () => void; onP
           onClick={onPalette}
           title={t("action.palette")}
           aria-label={t("action.palette")}
-          className="ml-1 inline-flex items-center gap-1.5 px-2 h-7 rounded-control text-xs text-muted hover:text-fg hover:bg-hover"
+          className="ml-1 inline-flex items-center gap-1.5 px-2 h-7 rounded-control bg-surface border border-line/80 text-xs text-muted hover:text-fg hover:bg-hover transition-colors"
         >
           <CommandIcon className="size-3.5" aria-hidden />
           <Kbd>{keysFor("palette.open")}</Kbd>

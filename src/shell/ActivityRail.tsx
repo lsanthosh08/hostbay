@@ -46,7 +46,7 @@ export function ActivityRail({ app, panel, sync }: { app: AppCommands; panel: Pa
   };
   const shown = actions.filter((a) => a.rail && !a.hidden);
   return (
-    <nav aria-label={t("nav.rail")} className="w-12 shrink-0 panel border-r flex flex-col items-center gap-1 py-2">
+    <nav aria-label={t("nav.rail")} className="w-12 shrink-0 bg-surface border-r border-line flex flex-col items-center gap-1 py-2">
       {shown.filter((a) => a.rail === "top").map(entry)}
       <div className="flex-1" />
       {shown.filter((a) => a.rail === "bottom").map(entry)}

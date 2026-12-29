@@ -68,3 +68,41 @@ export const sessionIcon = (c: Connection): Icon =>
             : c.x11
               ? VncIcon
               : hostIcon(c.host);
+
+const KIND_LABELS: Record<keyof typeof BY_KIND, string> = {
+  ssh: "SSH",
+  rdp: "RDP",
+  vnc: "VNC",
+  spice: "SPICE",
+  telnet: "Telnet",
+  mosh: "Mosh",
+  tcp: "TCP",
+  ftp: "FTP",
+  smb: "SMB",
+  webdav: "WebDAV",
+  s3: "S3",
+  postgres: "PostgreSQL",
+  sqlite: "SQLite",
+  kubernetes: "K8s",
+  redis: "Redis",
+  mongodb: "MongoDB",
+  elasticsearch: "Elastic",
+  mysql: "MySQL",
+  mssql: "MSSQL",
+  oracle: "Oracle",
+  rqlite: "rqlite",
+};
+
+/** Short human-readable protocol badge label for a host. */
+export const hostKindLabel = (h: Host): string => KIND_LABELS[hostKind(h)];
+
+/** Clean, kind-aware address line for lists and tooltips (avoids empty user@ or wrong port). */
+export function hostSubtitle(h: Host): string {
+  const kind = hostKind(h);
+  if (kind === "sqlite") return h.file ?? "";
+  if (kind === "webdav" || kind === "kubernetes" || kind === "elasticsearch" || kind === "rqlite") return h.url ?? "";
+  if (kind === "s3") return h.bucket ? `${h.bucket} @ ${h.url ?? ""}` : (h.url ?? "");
+  const port = kind === "rdp" ? (h.rdpPort || 3389) : h.port;
+  const hostPart = port ? `${h.hostname}:${port}` : h.hostname;
+  return h.user ? `${h.user}@${hostPart}` : hostPart;
+}

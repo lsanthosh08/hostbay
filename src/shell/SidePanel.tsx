@@ -8,8 +8,8 @@ const clamp = (w: number) => Math.min(MAX, Math.max(MIN, w));
 /** A side panel's title row, with its actions on the right. */
 export function PanelHeader({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="h-10 shrink-0 px-3 flex items-center gap-1">
-      <h2 className="text-xs font-semibold uppercase tracking-wide text-muted flex-1 truncate">{title}</h2>
+    <div className="h-10 shrink-0 px-3 flex items-center gap-1 border-b border-line/60">
+      <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted flex-1 truncate">{title}</h2>
       {children}
     </div>
   );
@@ -37,7 +37,7 @@ export function SidePanel({ children }: { children: ReactNode }) {
   };
 
   return (
-    <aside className="relative shrink-0 panel border-r flex flex-col min-h-0" style={{ width }}>
+    <aside className="relative shrink-0 bg-surface border-r border-line flex flex-col min-h-0" style={{ width }}>
       {children}
       <div
         role="separator"

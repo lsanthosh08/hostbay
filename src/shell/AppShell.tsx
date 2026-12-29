@@ -58,8 +58,15 @@ export function AppShell() {
   const { workspaces, reloadWorkspaces } = useHosts();
   const { setOpen: setTransfersOpen } = useTransferActions();
   const { open: transfersOpen } = useTransfersPanel();
-  const [panel, setPanel] = useState<PanelId>("hosts");
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panel, setPanel] = useState<PanelId>(() => {
+    const saved = localStorage.getItem("sidePanelActive");
+    return saved === "hosts" || saved === "tunnels" || saved === "vpns" || saved === "quickCommands" || saved === "history" ? saved : "hosts";
+  });
+  const [panelOpen, setPanelOpen] = useState(() => localStorage.getItem("sidePanelOpen") !== "false");
+  useEffect(() => {
+    localStorage.setItem("sidePanelActive", panel);
+    localStorage.setItem("sidePanelOpen", String(panelOpen));
+  }, [panel, panelOpen]);
   const [palette, setPalette] = useState(false);
   // Mounted on first open and kept, so a conversation goes on while hidden.
   const [ai, setAI] = useState<"never" | "open" | "hidden">("never");
@@ -214,7 +221,12 @@ export function AppShell() {
             </SidePanel>
           )}
           <main className="flex-1 min-w-0 flex flex-col">
-            <SessionTabBar onStart={app.showStart} onPalette={app.openPalette} />
+            <SessionTabBar
+              onStart={app.showStart}
+              onPalette={app.openPalette}
+              panelOpen={panelOpen}
+              onTogglePanel={app.toggleSidePanel}
+            />
             <SessionToolbar onEditHost={app.editActiveHost} onSlotRef={setToolbarSlotEl} />
             <WorkspaceView slots={slots} className={active ? "flex-1 min-h-0 flex flex-col" : "hidden"} />
             {sessions.activeId === SETTINGS_TAB && sessions.settings ? (

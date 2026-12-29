@@ -22,6 +22,7 @@ import {
   NewFolderIcon,
   SearchIcon,
   SerialIcon,
+  StartIcon,
   TerminalIcon,
   WorkspaceIcon,
 } from "../ui/icons";
@@ -30,7 +31,7 @@ import { useToast } from "../ui/toast";
 import { Select } from "../ui/Select";
 import { StatusDot } from "../ui/StatusDot";
 import { fuzzyRank } from "./fuzzy";
-import { hostIcon } from "./kindIcon";
+import { hostIcon, hostSubtitle } from "./kindIcon";
 import { KindOptions } from "./KindOptions";
 import { PanelHeader } from "./SidePanel";
 
@@ -140,39 +141,41 @@ export function HostsPanel() {
         <IconButton label={t("hosts.add")} icon={AddIcon} aria-haspopup="menu" onClick={openAddMenu} />
         <IconButton label={t("common.more")} icon={MoreIcon} aria-haspopup="menu" onClick={openMenu(moreItems)} />
       </PanelHeader>
-      <div className="px-2 pb-2 flex gap-1.5">
-        <div className="relative flex-1 min-w-0">
-          <SearchIcon className="size-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
-          <Input
-            type="search"
-            aria-label={t("hosts.search")}
-            placeholder={t("hosts.search")}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              // Down moves into the list; Enter connects the best match.
-              if (e.key === "ArrowDown") {
-                e.preventDefault();
-                e.currentTarget.closest("aside")?.querySelector<HTMLElement>("[role=tree] [data-row]")?.focus();
-              } else if (e.key === "Enter" && results?.[0]) connect(results[0]);
-              else if (e.key === "Escape" && query) {
-                e.preventDefault();
-                setQuery("");
-              }
-            }}
-            className="w-full !h-8 pl-8"
-          />
+      <div className="px-2 py-2 flex flex-col gap-1.5 @container">
+        <div className="flex gap-1.5">
+          <div className="relative flex-1 min-w-0">
+            <SearchIcon className="size-3.5 text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden />
+            <Input
+              type="search"
+              aria-label={t("hosts.search")}
+              placeholder={t("hosts.search")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                // Down moves into the list; Enter connects the best match.
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  e.currentTarget.closest("aside")?.querySelector<HTMLElement>("[role=tree] [data-row]")?.focus();
+                } else if (e.key === "Enter" && results?.[0]) connect(results[0]);
+                else if (e.key === "Escape" && query) {
+                  e.preventDefault();
+                  setQuery("");
+                }
+              }}
+              className="w-full !h-8 pl-8"
+            />
+          </div>
+          <Select
+            compact
+            aria-label={t("hosts.kindFilter")}
+            value={kind}
+            onChange={(e) => setKind(e.target.value as Kind | "")}
+            className="!h-8 w-20 @min-[19rem]:w-24 shrink-0"
+          >
+            <option value="">{t("hosts.kind.all")}</option>
+            <KindOptions />
+          </Select>
         </div>
-        <Select
-          compact
-          aria-label={t("hosts.kindFilter")}
-          value={kind}
-          onChange={(e) => setKind(e.target.value as Kind | "")}
-          className="!h-8 w-28 shrink-0"
-        >
-          <option value="">{t("hosts.kind.all")}</option>
-          <KindOptions />
-        </Select>
       </div>
 
       <div className="flex-1 min-h-0 overflow-auto px-2 pb-2">
@@ -181,63 +184,81 @@ export function HostsPanel() {
         ) : (
           <>
             {recent.length > 0 && (
-              <section className="mb-2">
-                <div className="flex items-center px-1 py-1 text-xs text-muted">
+              <section className="mb-2.5">
+                <div className="flex items-center px-1 py-1 text-[11px] font-medium uppercase tracking-wider text-muted">
                   <button
                     onClick={() => setRecentOpen((o) => !o)}
                     aria-expanded={recentOpen}
-                    className="flex items-center gap-1 hover:text-fg"
+                    className="flex items-center gap-1 hover:text-fg transition-colors"
                   >
                     {recentOpen ? <ExpandedIcon className="size-3" aria-hidden /> : <CollapsedIcon className="size-3" aria-hidden />}
                     {t("sidebar.recent")}
+                    <span className="ml-0.5 text-[10px] tabular-nums opacity-75">{recent.length}</span>
                   </button>
-                  <button onClick={clearRecent} className="ml-auto hover:text-danger" title={t("sidebar.clearRecentHint")}>
+                  <button
+                    onClick={clearRecent}
+                    className="ml-auto normal-case tracking-normal font-normal text-xs hover:text-danger transition-colors"
+                    title={t("sidebar.clearRecentHint")}
+                  >
                     {t("sidebar.clearRecent")}
                   </button>
                 </div>
                 {recentOpen &&
                   recent.map((h) => {
                     const Kind = hostIcon(h);
+                    const sub = hostSubtitle(h);
                     return (
-                      <button
+                      <div
                         key={h.id}
-                        onClick={() => setSelectedId(h.id)}
-                        onDoubleClick={() => connect(h)}
-                        onKeyDown={(e) => {
-                          if (e.key !== "Enter") return;
-                          e.preventDefault();
-                          connect(h);
-                        }}
                         className={
-                          "w-full text-left px-2 py-1 rounded-control text-sm flex items-center gap-1.5 " +
+                          "group flex items-center rounded-control transition-colors " +
                           (selectedId === h.id ? "bg-active" : "hover:bg-hover")
                         }
-                        title={t("sidebar.recentHint", { address: `${h.user}@${h.hostname}:${h.port}` })}
                       >
-                        <Kind className="size-3.5 shrink-0 text-muted" aria-hidden />
-                        <span className="truncate flex-1">{h.alias}</span>
-                        {statusByHost[h.id] && <StatusDot status={statusByHost[h.id]} />}
-                      </button>
+                        <button
+                          onClick={() => setSelectedId(h.id)}
+                          onDoubleClick={() => connect(h)}
+                          onKeyDown={(e) => {
+                            if (e.key !== "Enter") return;
+                            e.preventDefault();
+                            connect(h);
+                          }}
+                          className="flex-1 min-w-0 text-left px-2 py-1 text-sm flex items-center gap-1.5"
+                          title={t("sidebar.recentHint", { address: sub })}
+                        >
+                          <Kind className="size-3.5 shrink-0 text-muted" aria-hidden />
+                          <span className="truncate flex-1">{h.alias}</span>
+                          {statusByHost[h.id] && <StatusDot status={statusByHost[h.id]} />}
+                        </button>
+                        <IconButton
+                          size="sm"
+                          label={t("start.connect")}
+                          icon={StartIcon}
+                          onClick={() => connect(h)}
+                          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-muted hover:text-accent mr-0.5"
+                        />
+                      </div>
                     );
                   })}
               </section>
             )}
             {/* Saved workspaces (R65): Enter or double-click opens one. */}
             {workspaces.length > 0 && (
-              <section className="mb-2">
-                <div className="flex items-center px-1 py-1 text-xs text-muted">
+              <section className="mb-2.5">
+                <div className="flex items-center px-1 py-1 text-[11px] font-medium uppercase tracking-wider text-muted">
                   <button
                     onClick={() => setWorkspacesOpen((o) => !o)}
                     aria-expanded={workspacesOpen}
-                    className="flex items-center gap-1 hover:text-fg"
+                    className="flex items-center gap-1 hover:text-fg transition-colors"
                   >
                     {workspacesOpen ? <ExpandedIcon className="size-3" aria-hidden /> : <CollapsedIcon className="size-3" aria-hidden />}
                     {t("workspace.title")}
+                    <span className="ml-0.5 text-[10px] tabular-nums opacity-75">{workspaces.length}</span>
                   </button>
                 </div>
                 {workspacesOpen &&
                   workspaces.map((w) => (
-                    <div key={w.id} className="group flex items-center rounded-control hover:bg-hover focus-within:bg-hover">
+                    <div key={w.id} className="group flex items-center rounded-control hover:bg-hover focus-within:bg-hover transition-colors">
                       <button
                         onDoubleClick={() => openWorkspace(w)}
                         onKeyDown={(e) => {
@@ -261,6 +282,11 @@ export function HostsPanel() {
                     </div>
                   ))}
               </section>
+            )}
+            {(recent.length > 0 || workspaces.length > 0) && (
+              <div className="px-1 pt-1 pb-0.5 text-[11px] font-medium uppercase tracking-wider text-muted">
+                {t("hosts.allHosts")}
+              </div>
             )}
             {tree()}
           </>

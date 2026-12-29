@@ -28,12 +28,12 @@ export function SessionToolbar({
   if (!active) return null;
   const options = viewsFor(active);
   return (
-    <div className="@container h-11 shrink-0 flex items-center gap-2.5 px-3 bg-surface border-b border-line">
-      <span className="flex items-center gap-1.5 text-sm shrink-0 whitespace-nowrap">
+    <div className="@container h-10 shrink-0 flex items-center gap-2.5 px-3 bg-surface border-b border-line">
+      <span className="flex items-center gap-1.5 text-[13px] shrink-0 whitespace-nowrap">
         <StatusDot status={active.status} />
         <span className={stateLabel}>{connLabel(active)}</span>
       </span>
-      <span className="flex-1 text-sm text-muted font-mono truncate min-w-0 allow-select">{sessionAddress(active, views[active.sessionId])}</span>
+      <span className="flex-1 text-[13px] text-muted font-mono truncate min-w-0 allow-select">{sessionAddress(active, views[active.sessionId])}</span>
       {options.length > 1 && !active.dialing && (
         <SegmentedControl
           label={t("view.label")}
