@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -71,6 +72,16 @@ func (s *ftpServer) GetTLSConfig() (*tls.Config, error) {
 	return &tls.Config{Certificates: []tls.Certificate{*s.cert}}, nil
 }
 
+func runFTPSuite(t *testing.T, src transfer.Source) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		// NTFS forbids '"' in file names.
+		sourcetest.RunWithOddName(t, src, "/", "it's 'quoted' & spaced.txt")
+		return
+	}
+	sourcetest.Run(t, src, "/")
+}
+
 func TestPlainFTPPassesTheSourceSuite(t *testing.T) {
 	s := newFTPServer(t, ftpserver.ClearOrEncrypted, nil)
 	src, err := transfer.DialFTP(context.Background(), transfer.FTPConfig{Addr: s.addr, User: "u", Password: "pw"})
@@ -78,7 +89,7 @@ func TestPlainFTPPassesTheSourceSuite(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { src.Close() })
-	sourcetest.Run(t, src, "/")
+	runFTPSuite(t, src)
 }
 
 // An overwrite that is aborted part-way leaves the original file as it
@@ -151,7 +162,7 @@ func TestFTPSAsksForASelfSignedCertificateAndSendsNoPasswordUntilPinned(t *testi
 		if err != nil {
 			t.Fatalf("implicit=%v: pinned: %v", implicit, err)
 		}
-		sourcetest.Run(t, src, "/")
+		runFTPSuite(t, src)
 		src.Close()
 	}
 }
@@ -225,7 +236,7 @@ func TestFTPThroughAProxy(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { src.Close() })
-			sourcetest.Run(t, src, "/")
+			runFTPSuite(t, src)
 			targets := p.Targets()
 			if len(targets) < 2 {
 				t.Fatalf("proxy carried %v; the data connections went around it", targets)

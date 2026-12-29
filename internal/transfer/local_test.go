@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"hostbay/internal/transfer"
@@ -54,6 +55,11 @@ func dirNames(t *testing.T, dir string) []string {
 }
 
 func TestLocalPassesTheSourceSuite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// NTFS forbids '"' in file names.
+		sourcetest.RunWithOddName(t, transfer.Local{}, tempDir(t), "it's 'quoted' & spaced.txt")
+		return
+	}
 	sourcetest.Run(t, transfer.Local{}, tempDir(t))
 }
 
@@ -99,7 +105,7 @@ func TestLocalOverwriteFollowsASymlinkAndKeepsTheMode(t *testing.T) {
 		t.Fatal("link replaced by a file")
 	}
 	fi, _ := os.Stat(filepath.FromSlash(dir + "/run.sh"))
-	if readFile(t, dir+"/run.sh") != "new" || fi.Mode().Perm() != 0o755 {
+	if readFile(t, dir+"/run.sh") != "new" || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o755) {
 		t.Fatalf("target %q mode %v", readFile(t, dir+"/run.sh"), fi.Mode())
 	}
 }
@@ -112,6 +118,9 @@ type modeless struct{ transfer.Source }
 // copied from, never wider than 0644, and 0600 when the source has no
 // permission bits.
 func TestCopyToLocalNeverWidensTheMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits do not apply on Windows")
+	}
 	ctx := context.Background()
 	src, dst := tempDir(t), tempDir(t)
 	for name, mode := range map[string]os.FileMode{"key": 0o600, "doc": 0o644, "run": 0o755} {

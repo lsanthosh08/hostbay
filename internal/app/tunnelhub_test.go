@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -113,6 +114,9 @@ func TestTunnelHubDetectFindsNothingOffMacOS(t *testing.T) {
 }
 
 func TestTunnelHubRemoveDeclinedRemovesNothing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("TunnelHub is macOS-only and Remove validates POSIX paths via ShellSafePath")
+	}
 	e := newTHEnv(t, thAll...)
 	e.answer = false
 	r, err := e.s.Remove(context.Background())
@@ -139,6 +143,9 @@ func TestTunnelHubRemoveDeclinedRemovesNothing(t *testing.T) {
 }
 
 func TestTunnelHubRemoveScriptNamesOnlyRootPathsQuoted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("TunnelHub is macOS-only and Remove validates POSIX paths via ShellSafePath")
+	}
 	e := newTHEnv(t, thAll...)
 	r, err := e.s.Remove(context.Background())
 	if err != nil || r.Status != TunnelHubRemoved {
@@ -176,6 +183,9 @@ func TestTunnelHubRemoveScriptNamesOnlyRootPathsQuoted(t *testing.T) {
 }
 
 func TestTunnelHubRemoveCancelledAtAdminPromptChangesNothing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("TunnelHub is macOS-only and Remove validates POSIX paths via ShellSafePath")
+	}
 	e := newTHEnv(t, thAll...)
 	e.cancel = true
 	r, err := e.s.Remove(context.Background())
@@ -211,6 +221,9 @@ func TestTunnelHubRemoveAgentNeedsNoAdmin(t *testing.T) {
 }
 
 func TestTunnelHubRemoveReportsWhatStayed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("TunnelHub is macOS-only and Remove validates POSIX paths via ShellSafePath")
+	}
 	e := newTHEnv(t, "daemon", "socket")
 	e.s.run = func(name string, args ...string) (int, string, error) {
 		e.calls = append(e.calls, append([]string{name}, args...))

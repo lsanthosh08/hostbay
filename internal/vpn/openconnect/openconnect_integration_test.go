@@ -38,7 +38,7 @@ RUN printf '%s\n' \
   'rekey-time = 172800' 'rekey-method = ssl' 'use-occtl = false' 'pid-file = /run/ocserv.pid' 'device = vpns' \
   'predictable-ips = true' 'ipv4-network = 192.168.99.0' 'ipv4-netmask = 255.255.255.0' \
   'route = 192.168.99.0/255.255.255.0' 'ping-leases = false' 'cisco-client-compat = true' > /etc/ocserv/it.conf
-CMD ["sh", "-c", "python3 -m http.server 8080 & exec ocserv -f -c /etc/ocserv/it.conf"]
+CMD ["sh", "-c", "python3 -m http.server 8080 & exec ocserv -f -d 1 -c /etc/ocserv/it.conf"]
 `
 
 // ocserv runs an ocserv gateway with a self-signed certificate and an HTTP
@@ -183,7 +183,7 @@ func TestOcservPasswordLogin(t *testing.T) {
 		deadline := time.Now().Add(3 * time.Second)
 		for !signedIn() {
 			if time.Now().After(deadline) {
-				t.Fatal("the gateway's log does not show the sign-in, so the checks above prove nothing")
+				t.Fatalf("the gateway's log does not show the sign-in, so the checks above prove nothing:\n%s", dockertest.Docker(t, "logs", container))
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
