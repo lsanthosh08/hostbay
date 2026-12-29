@@ -3,12 +3,21 @@ import * as api from "../api";
 import type { Host } from "../api";
 import { useConnect } from "../connect/useConnect";
 import { t } from "../i18n";
-import { useToast } from "../ui/toast";
+import { useToolbarSlot } from "../shell/toolbarSlot";
+import { rdpAddress, useSessions } from "../state/sessions";
 import { Button } from "../ui/Button";
+import {
+  KeyboardIcon,
+  MaximizeIcon,
+  RestoreSizeIcon,
+  ScaleIcon,
+  ViewOnlyIcon,
+} from "../ui/icons";
 import { Spinner } from "../ui/kit";
 import { Select } from "../ui/Select";
-import { StatusDot } from "../ui/StatusDot";
-import { rdpAddress } from "../state/sessions";
+import { useToast } from "../ui/toast";
+import { isFullscreenShortcut, useFullscreen } from "../ui/useFullscreen";
+import { RemoteFullscreenBar } from "./RemoteFullscreenBar";
 
 // Map a browser KeyboardEvent.code to a PC set-1 scancode. Covers the common
 // keys; extend as needed. ponytail: partial table — add rows when a key is
@@ -49,21 +58,29 @@ const SCAN: Record<string, number> = {
 
 export function RdpTab({
   host,
+  sessionId,
+  visible = true,
   onStatus,
 }: {
   host: Host;
+  sessionId?: string;
+  visible?: boolean;
   onStatus?: (s: "connecting" | "live" | "error") => void;
 }) {
   const { push } = useToast();
+  const { disconnect: closeSession } = useSessions();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // idle = show the pre-connect screen; user picks resolution + clicks Connect.
   const [status, setStatus] = useState<"idle" | "connecting" | "live" | "closed" | "error">("idle");
   const [errMsg, setErrMsg] = useState("");
   const [viewOnly, setViewOnly] = useState(false);
+  const [scaleFit, setScaleFit] = useState(true);
+  const [remoteSize, setRemoteSize] = useState({ w: 1280, h: 1024 });
   const size = useRef({ w: 1280, h: 1024 });
+  const pressedKeysRef = useRef<Set<number>>(new Set());
   // The server opened this session without NLA: it did not check the
-  // account first. Shown beside "connected" for as long as it lasts.
+  // account first. Shown as a warning pill for as long as it lasts.
   const [noNla, setNoNla] = useState(false);
   const unlistenersRef = useRef<(() => void)[]>([]);
   // Backend-made id of the live session; every RDP call and event uses it.
@@ -75,13 +92,17 @@ export function RdpTab({
   // A certificate or jump-host key the user must accept before connecting
   // shows as a dialog; trusting it runs connect again.
   const { fail, dialog } = useConnect();
+  const { isFullscreen, exit: exitFullscreen, toggle: toggleFullscreen } = useFullscreen(rootRef);
+  const live = status === "live";
+  const { docked, renderInToolbar } = useToolbarSlot(visible && live && !isFullscreen ? sessionId : undefined);
 
   const RES: { label: string; value: string }[] = [
-    { label: "Fit window (recommended)", value: "auto" },
+    { label: t("rdp.fitWindow"), value: "auto" },
     { label: "1280 × 720  (16:9)", value: "1280x720" },
     { label: "1366 × 768  (16:9)", value: "1366x768" },
     { label: "1600 × 900  (16:9)", value: "1600x900" },
     { label: "1920 × 1080 (16:9)", value: "1920x1080" },
+    { label: "2560 × 1440 (16:9)", value: "2560x1440" },
     { label: "1280 × 800  (16:10)", value: "1280x800" },
     { label: "1440 × 900  (16:10)", value: "1440x900" },
     { label: "1280 × 1024 (5:4)", value: "1280x1024" },
@@ -91,6 +112,7 @@ export function RdpTab({
   const cleanup = () => {
     unlistenersRef.current.forEach((u) => u());
     unlistenersRef.current = [];
+    pressedKeysRef.current.clear();
     if (rdpIdRef.current) api.rdpClose(rdpIdRef.current).catch(() => {});
     rdpIdRef.current = null;
   };
@@ -101,6 +123,14 @@ export function RdpTab({
   ) => {
     // Go refuses input once the session has ended, before onClosed arrives.
     if (rdpIdRef.current) api.rdpInput(rdpIdRef.current, kind, opts).catch(() => {});
+  };
+
+  const releaseAllKeys = () => {
+    if (!rdpIdRef.current || pressedKeysRef.current.size === 0) return;
+    for (const scancode of pressedKeysRef.current) {
+      input("key", { scancode, down: false });
+    }
+    pressedKeysRef.current.clear();
   };
 
   const connect = async () => {
@@ -114,6 +144,7 @@ export function RdpTab({
     const ctx = canvas.getContext("2d")!;
 
     // Resolution: fixed choice, or "auto" = the window box in logical px.
+    // Round down to even dimensions for maximum compatibility with RDP encoders.
     let w: number, h: number;
     const fixed = resolution.match(/^(\d+)x(\d+)$/);
     if (fixed) {
@@ -121,10 +152,11 @@ export function RdpTab({
       h = Number(fixed[2]);
     } else {
       const rect = (canvas.parentElement ?? canvas).getBoundingClientRect();
-      w = Math.max(800, Math.min(1920, Math.round(rect.width) || 1280));
-      h = Math.max(600, Math.min(1200, Math.round(rect.height) || 800));
+      w = Math.max(800, Math.min(2560, Math.round(rect.width) || 1280)) & ~1;
+      h = Math.max(600, Math.min(1600, Math.round(rect.height) || 800)) & ~1;
     }
     size.current = { w, h };
+    setRemoteSize({ w, h });
 
     try {
       const id = await api.rdpConnect(host.id, w, h);
@@ -140,6 +172,7 @@ export function RdpTab({
         api.rdpView(id, {
           onSize: ({ width, height, noNla }) => {
             size.current = { w: width, h: height };
+            setRemoteSize({ w: width, h: height });
             setNoNla(noNla);
             canvas.width = width;
             canvas.height = height;
@@ -151,6 +184,8 @@ export function RdpTab({
             // The stream can drop while the helper lives on; closing an ended session is a no-op.
             api.rdpClose(id).catch(() => {});
             rdpIdRef.current = null;
+            pressedKeysRef.current.clear();
+            void exitFullscreen();
             setStatus("closed");
             setErrMsg(reason);
             onStatus?.("error");
@@ -175,6 +210,7 @@ export function RdpTab({
       unlistenersRef.current.push(unClip);
       setStatus("live");
       onStatus?.("live");
+      requestAnimationFrame(() => canvasRef.current?.focus());
     } catch (e) {
       cleanup();
       setStatus("idle");
@@ -190,12 +226,6 @@ export function RdpTab({
     }
   };
 
-  const disconnect = () => {
-    cleanup();
-    setStatus("idle");
-    onStatus?.("error");
-  };
-
   // Close the session if the tab unmounts.
   useEffect(() => {
     mountedRef.current = true;
@@ -204,6 +234,27 @@ export function RdpTab({
       cleanup();
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Release held keys when the window loses focus so Alt/Ctrl/Meta never stick.
+  useEffect(() => {
+    const onBlur = () => releaseAllKeys();
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Toggle fullscreen via Ctrl+Alt+Shift+F or Cmd+Ctrl+F without stealing Escape.
+  useEffect(() => {
+    if (!visible || !live) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (isFullscreenShortcut(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleFullscreen();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [visible, live, toggleFullscreen]);
 
   // Coalesce pointer moves to one send per animation frame — a raw mousemove
   // stream fires dozens of events/sec, and one IPC each makes the session feel
@@ -220,20 +271,26 @@ export function RdpTab({
     });
   };
 
-  // Map a pointer event to remote coordinates. The canvas uses object-contain,
-  // so the painted image is letterboxed inside the element (black bars when the
-  // element aspect ratio differs from the remote's). Map against that inner
-  // image rect, not the full element, or the cursor drifts.
+  // Map a pointer event to remote coordinates. When scaling to fit, the canvas
+  // uses object-contain so the painted image may be letterboxed; map against
+  // the inner painted image rect so the cursor never drifts.
   const toRemote = (e: React.PointerEvent | React.MouseEvent | React.WheelEvent) => {
     const c = canvasRef.current!;
     const r = c.getBoundingClientRect();
     const rw = size.current.w;
     const rh = size.current.h;
-    // Scale the remote image to fit inside the element (object-contain).
+    if (!scaleFit) {
+      const x = Math.round(((e.clientX - r.left) / (r.width || 1)) * rw);
+      const y = Math.round(((e.clientY - r.top) / (r.height || 1)) * rh);
+      return {
+        x: Math.max(0, Math.min(rw - 1, x)),
+        y: Math.max(0, Math.min(rh - 1, y)),
+      };
+    }
     const scale = Math.min(r.width / rw, r.height / rh);
     const dispW = rw * scale;
     const dispH = rh * scale;
-    const offX = (r.width - dispW) / 2; // letterbox bars
+    const offX = (r.width - dispW) / 2;
     const offY = (r.height - dispH) / 2;
     const x = Math.round(((e.clientX - r.left - offX) / dispW) * rw);
     const y = Math.round(((e.clientY - r.top - offY) / dispH) * rh);
@@ -243,8 +300,6 @@ export function RdpTab({
     };
   };
 
-  const live = status === "live";
-
   const sendCtrlAltDel = () => {
     if (!live || viewOnly) return;
     const codes = [SCAN.ControlLeft, SCAN.AltLeft, SCAN.Delete];
@@ -253,66 +308,165 @@ export function RdpTab({
     canvasRef.current?.focus();
   };
 
-  const toggleFullscreen = () => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    else rootRef.current?.requestFullscreen?.().catch(() => {});
+  const resBadge = (
+    <span
+      className="hidden @min-[48rem]:inline-flex items-center px-1.5 py-0.5 rounded-control bg-raised border border-line font-mono text-[11px] text-muted tabular-nums whitespace-nowrap"
+      title={`${remoteSize.w}×${remoteSize.h}`}
+    >
+      {remoteSize.w}×{remoteSize.h}
+    </span>
+  );
+
+  const noNlaBadge = noNla ? (
+    <span
+      className="inline-flex items-center px-1.5 py-0.5 rounded-control bg-warning-soft text-warning border border-warning/30 text-[11px] font-medium whitespace-nowrap"
+      title={t("rdp.noNlaHint")}
+    >
+      {t("rdp.noNlaBadge")}
+    </span>
+  ) : null;
+
+  const toolButtons = (
+    <>
+      {noNlaBadge}
+      {resBadge}
+      <Button
+        size="sm"
+        variant={scaleFit ? "default" : "ghost"}
+        icon={ScaleIcon}
+        aria-pressed={scaleFit}
+        title={scaleFit ? t("rdp.scaleFit") : t("rdp.actualSize")}
+        onClick={() => setScaleFit((s) => !s)}
+      >
+        <span className="sr-only @min-[68rem]:not-sr-only">{scaleFit ? t("rdp.scaleFit") : "1:1"}</span>
+      </Button>
+      <Button
+        size="sm"
+        variant={viewOnly ? "primary" : "ghost"}
+        icon={ViewOnlyIcon}
+        aria-pressed={viewOnly}
+        title={t("rdp.viewOnly")}
+        onClick={() => setViewOnly((v) => !v)}
+      >
+        <span className="sr-only @min-[62rem]:not-sr-only">{t("rdp.viewOnly")}</span>
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={KeyboardIcon}
+        disabled={viewOnly}
+        title={t("rdp.ctrlAltDel")}
+        onClick={sendCtrlAltDel}
+      >
+        <span className="sr-only @min-[62rem]:not-sr-only">{t("rdp.ctrlAltDel")}</span>
+      </Button>
+    </>
+  );
+
+  const fullscreenBtn = (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon={isFullscreen ? RestoreSizeIcon : MaximizeIcon}
+      aria-pressed={isFullscreen}
+      title={t("rdp.fullscreenHint")}
+      onClick={toggleFullscreen}
+    >
+      <span className="sr-only @min-[56rem]:not-sr-only">
+        {isFullscreen ? t("rdp.exitFullscreen") : t("rdp.fullscreen")}
+      </span>
+    </Button>
+  );
+
+  const handleFullscreenDisconnect = () => {
+    void exitFullscreen();
+    if (sessionId) closeSession(sessionId);
+    else {
+      cleanup();
+      setStatus("idle");
+      onStatus?.("error");
+    }
   };
 
   return (
-    <div ref={rootRef} className="h-full flex flex-col bg-black">
+    <div
+      ref={rootRef}
+      className={isFullscreen ? "fixed inset-0 z-50 flex flex-col bg-black" : "h-full flex flex-col bg-black"}
+    >
       {dialog}
-      {/* Thin bar: live shows controls + Disconnect; otherwise host + status. */}
-      <div className="px-3 py-1.5 text-xs flex flex-wrap items-center gap-2 bg-surface text-fg border-b border-line">
-        <StatusDot status={live ? "live" : status === "connecting" ? "connecting" : status === "error" ? "error" : undefined} />
-        <span>
-          {rdpAddress(host)}
-        </span>
-        <span className="text-muted">
-          {status === "idle" && t("rdp.notConnected")}
-          {status === "connecting" && t("rdp.connecting")}
-          {status === "live" && !noNla && t("rdp.connected", { w: size.current.w, h: size.current.h })}
-          {status === "live" && noNla && (
-            <span className="text-warning" title={t("rdp.noNlaHint")}>
-              {t("rdp.connectedNoNla", { w: size.current.w, h: size.current.h })}
-            </span>
-          )}
-          {status === "closed" && (errMsg ? t("rdp.closedWith", { reason: errMsg }) : t("rdp.closed"))}
-          {status === "error" && t("rdp.error", { reason: errMsg })}
-        </span>
-        {live && (
-          <div className="ml-auto flex items-center gap-1.5">
-            <Button size="sm" variant={viewOnly ? "primary" : "ghost"} aria-pressed={viewOnly} onClick={() => setViewOnly((v) => !v)}>
-              View-Only
-            </Button>
-            <Button size="sm" variant="ghost" disabled={viewOnly} onClick={sendCtrlAltDel}>
-              Ctrl+Alt+Del
-            </Button>
-            <Button size="sm" variant="ghost" onClick={toggleFullscreen}>
-              Fullscreen
-            </Button>
-            <Button size="sm" variant="danger" onClick={disconnect}>
-              {t("rdp.disconnect")}
-            </Button>
-          </div>
+      {isFullscreen && live && (
+        <RemoteFullscreenBar
+          label={`${host.alias} · ${remoteSize.w}×${remoteSize.h}`}
+          tools={
+            <>
+              {noNlaBadge}
+              <Button
+                size="sm"
+                variant={scaleFit ? "default" : "ghost"}
+                icon={ScaleIcon}
+                aria-pressed={scaleFit}
+                onClick={() => setScaleFit((s) => !s)}
+              >
+                {scaleFit ? t("rdp.scaleFit") : "1:1"}
+              </Button>
+              <Button
+                size="sm"
+                variant={viewOnly ? "primary" : "ghost"}
+                icon={ViewOnlyIcon}
+                aria-pressed={viewOnly}
+                onClick={() => setViewOnly((v) => !v)}
+              >
+                {t("rdp.viewOnly")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={KeyboardIcon}
+                disabled={viewOnly}
+                onClick={sendCtrlAltDel}
+              >
+                {t("rdp.ctrlAltDel")}
+              </Button>
+            </>
+          }
+          onExit={() => void exitFullscreen()}
+          onDisconnect={handleFullscreenDisconnect}
+        />
+      )}
+      {!isFullscreen && live && docked &&
+        renderInToolbar(
+          <>
+            {toolButtons}
+            {fullscreenBtn}
+          </>
         )}
-      </div>
+      {!isFullscreen && live && !docked && (
+        <div role="toolbar" aria-label={t("vnc.controls")} className="@container px-3 py-1 flex flex-wrap items-center gap-1.5 bg-surface text-fg border-b border-line">
+          {toolButtons}
+          <div className="ml-auto flex items-center gap-1">{fullscreenBtn}</div>
+        </div>
+      )}
 
-      <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden relative">
+      <div
+        className={`flex-1 min-h-0 flex items-center justify-center relative ${scaleFit ? "overflow-hidden" : "overflow-auto"}`}
+      >
         {/* Pre-connect / error / closed screen: resolution picker + Connect. */}
         {status !== "live" && status !== "connecting" && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-ground">
             <div className="panel rounded-card p-6 w-96 max-w-[90%] space-y-4">
               <div>
                 <div className="font-semibold mb-1">{t("rdp.title")}</div>
-                <div className="text-sm opacity-60">
+                <div className="text-sm text-muted font-mono truncate allow-select">
                   {rdpAddress(host)}
                 </div>
               </div>
               {(status === "error" || status === "closed") && errMsg && (
-                <div className="text-xs text-danger break-words">{errMsg}</div>
+                <div className="text-xs text-danger bg-danger-soft border border-danger/30 rounded-control px-3 py-2 break-words allow-select">
+                  {errMsg}
+                </div>
               )}
               <label className="block text-sm">
-                <span className="opacity-60 text-xs">{t("rdp.resolution")}</span>
+                <span className="text-muted text-xs">{t("rdp.resolution")}</span>
                 <Select value={resolution} onChange={(e) => setResolution(e.target.value)} className="mt-1 w-full">
                   {RES.map((r) => (
                     <option key={r.value} value={r.value}>
@@ -320,12 +474,12 @@ export function RdpTab({
                     </option>
                   ))}
                 </Select>
-                <span className="block mt-1 text-[11px] opacity-40">
+                <span className="block mt-1 text-[11px] text-muted">
                   {t("rdp.resolutionHint")}
                 </span>
               </label>
               <Button variant="primary" className="w-full" onClick={connect}>
-                {t("rdp.connect")}
+                {status === "closed" || status === "error" ? t("rdp.reconnect") : t("rdp.connect")}
               </Button>
             </div>
           </div>
@@ -338,8 +492,12 @@ export function RdpTab({
         <canvas
           ref={canvasRef}
           tabIndex={0}
-          className="w-full h-full object-contain outline-none"
-          style={{ imageRendering: "auto", cursor: "default" }}
+          className={scaleFit ? "w-full h-full object-contain outline-none" : "outline-none shrink-0"}
+          style={{
+            imageRendering: "auto",
+            cursor: "default",
+            ...(scaleFit ? undefined : { width: remoteSize.w, height: remoteSize.h }),
+          }}
           onPointerMove={(e) => {
             if (!live || viewOnly) return;
             const { x, y } = toRemote(e);
@@ -364,16 +522,20 @@ export function RdpTab({
           }}
           onKeyDown={(e) => {
             if (!live || viewOnly) return;
+            if (isFullscreenShortcut(e)) return;
             const sc = SCAN[e.code];
             if (sc == null) return;
             e.preventDefault();
+            pressedKeysRef.current.add(sc);
             input("key", { scancode: sc, down: true });
           }}
           onKeyUp={(e) => {
             if (!live || viewOnly) return;
+            if (isFullscreenShortcut(e)) return;
             const sc = SCAN[e.code];
             if (sc == null) return;
             e.preventDefault();
+            pressedKeysRef.current.delete(sc);
             input("key", { scancode: sc, down: false });
           }}
         />

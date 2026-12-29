@@ -123,8 +123,8 @@ function SessionViews({ c, view }: { c: Connection; view: TabKey }) {
   // A VNC host's session ID is the signed-in vncId its screen streams, and
   // an X11 desktop's the vncId of the Xvnc it started, sized to the tab.
   // A SPICE host's is the spiceId its channels stream.
-  if (c.host.kind === "spice") return <SpiceTab conn={c} onStatus={(s) => setStatus(c.sessionId, s)} />;
-  if (c.host.kind === "vnc" || c.x11) return <VncTab conn={c} resize={c.x11} onStatus={(s) => setStatus(c.sessionId, s)} />;
+  if (c.host.kind === "spice") return <SpiceTab conn={c} visible={shown} onStatus={(s) => setStatus(c.sessionId, s)} />;
+  if (c.host.kind === "vnc" || c.x11) return <VncTab conn={c} visible={shown} resize={c.x11} onStatus={(s) => setStatus(c.sessionId, s)} />;
   if (c.host.kind === "rdp") {
     // Windows workspace: Dashboard/Files/IIS/RDP over SSH. When sshless
     // (no SSH server), render ONLY the RDP tab — the others would fire
@@ -146,7 +146,12 @@ function SessionViews({ c, view }: { c: Connection; view: TabKey }) {
         )}
         <div className={pane("rdp")}>
           {/* An RDP-only tab has no SSH connection, so its state is RDP's. */}
-          <RdpTab host={c.host} onStatus={c.sshless ? (s) => setStatus(c.sessionId, s) : undefined} />
+          <RdpTab
+            host={c.host}
+            sessionId={c.sessionId}
+            visible={shown && view === "rdp"}
+            onStatus={c.sshless ? (s) => setStatus(c.sessionId, s) : undefined}
+          />
         </div>
       </>
     );

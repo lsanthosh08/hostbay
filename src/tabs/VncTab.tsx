@@ -5,8 +5,8 @@ import { t } from "../i18n";
 import { useSessions, type Connection, type ConnStatus } from "../state/sessions";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
-import { controlCls } from "../ui/Field";
 import { KeyboardIcon, ScaleIcon, SendTextIcon, ViewOnlyIcon } from "../ui/icons";
+import { Textarea } from "../ui/Textarea";
 import { useToast } from "../ui/toast";
 import { RemoteScreen, type ScreenPhase } from "./RemoteScreen";
 
@@ -20,7 +20,7 @@ import { RemoteScreen, type ScreenPhase } from "./RemoteScreen";
  * provider redials). resize asks the server to fit its desktop to the tab,
  * for an Xvnc that started at its default size.
  */
-export function VncTab({ conn, resize, onStatus }: { conn: Connection; resize?: boolean; onStatus: (s: ConnStatus) => void }) {
+export function VncTab({ conn, visible = true, resize, onStatus }: { conn: Connection; visible?: boolean; resize?: boolean; onStatus: (s: ConnStatus) => void }) {
   const vncId = conn.sessionId;
   const { reconnect } = useSessions();
   const { push } = useToast();
@@ -111,6 +111,9 @@ export function VncTab({ conn, resize, onStatus }: { conn: Connection; resize?: 
 
   return (
     <RemoteScreen
+      sessionId={vncId}
+      visible={visible}
+      label={conn.host.alias}
       phase={phase}
       problem={problem}
       onReconnect={() => reconnect(vncId)}
@@ -194,10 +197,10 @@ function SendTextDialog({ onClose, onSend }: { onClose: () => void; onSend: (tex
           if (text) onSend(text);
         }}
       >
-        <textarea
+        <Textarea
           aria-label={t("vnc.sendTextLabel")}
           placeholder={t("vnc.sendTextLabel")}
-          className={`w-full h-32 p-2 resize-y allow-select ${controlCls}`}
+          className="w-full h-32 resize-y allow-select"
           autoFocus
           spellCheck={false}
           value={text}

@@ -34,6 +34,7 @@ import { SidePanel } from "./SidePanel";
 import { createSlots } from "./slots";
 import { StartPage } from "./StartPage";
 import { StatusBar, useSyncState } from "./StatusBar";
+import { ToolbarSlotProvider } from "./toolbarSlot";
 import { useHelperPrompt } from "./useHelperPrompt";
 import { useUpdatePrompt } from "./useUpdatePrompt";
 
@@ -65,6 +66,7 @@ export function AppShell() {
   // Sync's state is read again whenever the Settings category changes.
   const sync = useSyncState(sessions.settings);
   const [slots] = useState(() => createSlots(() => document.createElement("div")));
+  const [toolbarSlotEl, setToolbarSlotEl] = useState<HTMLDivElement | null>(null);
   const vpn = useVpnConnect();
 
   const tabs = tabsOf(sessions);
@@ -192,42 +194,44 @@ export function AppShell() {
   }, []);
 
   return (
-    <div className="h-full flex flex-col">
-      <div className="flex-1 min-h-0 flex">
-        <ActivityRail app={app} panel={panelOpen ? panel : null} sync={sync} />
-        {panelOpen && (
-          <SidePanel>
-            {panel === "tunnels" ? (
-              <TunnelsPanel />
-            ) : panel === "vpns" ? (
-              <VpnPanel />
-            ) : panel === "quickCommands" ? (
-              <QuickCommands />
-            ) : panel === "history" ? (
-              <HistoryPanel />
-            ) : (
-              <HostsPanel />
-            )}
-          </SidePanel>
-        )}
-        <main className="flex-1 min-w-0 flex flex-col">
-          <SessionTabBar onStart={app.showStart} onPalette={app.openPalette} />
-          <SessionToolbar onEditHost={app.editActiveHost} />
-          <WorkspaceView slots={slots} className={active ? "flex-1 min-h-0 flex flex-col" : "hidden"} />
-          {sessions.activeId === SETTINGS_TAB && sessions.settings ? (
-            <SettingsView section={sessions.settings} onSection={sessions.showSettings} />
-          ) : (
-            !active && <StartPage app={app} />
+    <ToolbarSlotProvider value={{ slotEl: toolbarSlotEl, activeSessionId: active?.sessionId ?? null }}>
+      <div className="h-full flex flex-col">
+        <div className="flex-1 min-h-0 flex">
+          <ActivityRail app={app} panel={panelOpen ? panel : null} sync={sync} />
+          {panelOpen && (
+            <SidePanel>
+              {panel === "tunnels" ? (
+                <TunnelsPanel />
+              ) : panel === "vpns" ? (
+                <VpnPanel />
+              ) : panel === "quickCommands" ? (
+                <QuickCommands />
+              ) : panel === "history" ? (
+                <HistoryPanel />
+              ) : (
+                <HostsPanel />
+              )}
+            </SidePanel>
           )}
-          {transfersOpen && <TransferPanel />}
-        </main>
-        {ai !== "never" && <AISidebar hidden={ai === "hidden"} onClose={() => setAI("hidden")} onSettings={() => app.openSettings("ai")} />}
+          <main className="flex-1 min-w-0 flex flex-col">
+            <SessionTabBar onStart={app.showStart} onPalette={app.openPalette} />
+            <SessionToolbar onEditHost={app.editActiveHost} onSlotRef={setToolbarSlotEl} />
+            <WorkspaceView slots={slots} className={active ? "flex-1 min-h-0 flex flex-col" : "hidden"} />
+            {sessions.activeId === SETTINGS_TAB && sessions.settings ? (
+              <SettingsView section={sessions.settings} onSection={sessions.showSettings} />
+            ) : (
+              !active && <StartPage app={app} />
+            )}
+            {transfersOpen && <TransferPanel />}
+          </main>
+          {ai !== "never" && <AISidebar hidden={ai === "hidden"} onClose={() => setAI("hidden")} onSettings={() => app.openSettings("ai")} />}
+        </div>
+        <StatusBar sync={sync} onTunnels={() => app.showPanel("tunnels")} onSync={() => app.openSettings("sync")} />
+        <SessionLayer slots={slots} />
+        <ApprovalTray />
+        {palette && <CommandPalette app={app} onClose={() => setPalette(false)} />}
+        {vpn.dialog}
       </div>
-      <StatusBar sync={sync} onTunnels={() => app.showPanel("tunnels")} onSync={() => app.openSettings("sync")} />
-      <SessionLayer slots={slots} />
-      <ApprovalTray />
-      {palette && <CommandPalette app={app} onClose={() => setPalette(false)} />}
-      {vpn.dialog}
-    </div>
+    </ToolbarSlotProvider>
   );
 }

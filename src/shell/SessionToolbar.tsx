@@ -17,12 +17,18 @@ const stateLabel = "sr-only @min-[30rem]:not-sr-only";
 /** The active session's state and address, its view switcher (the views its
  *  host kind offers) and its actions. The address gives way first (the
  *  status bar shows it too), then the labels; nothing wraps or overflows. */
-export function SessionToolbar({ onEditHost }: { onEditHost: () => void }) {
+export function SessionToolbar({
+  onEditHost,
+  onSlotRef,
+}: {
+  onEditHost: () => void;
+  onSlotRef?: (el: HTMLDivElement | null) => void;
+}) {
   const { active, views, setView, disconnect, openX11Desktop } = useSessions();
   if (!active) return null;
   const options = viewsFor(active);
   return (
-    <div className="@container h-11 shrink-0 flex items-center gap-3 px-3 border-b border-line">
+    <div className="@container h-11 shrink-0 flex items-center gap-2.5 px-3 bg-surface border-b border-line">
       <span className="flex items-center gap-1.5 text-sm shrink-0 whitespace-nowrap">
         <StatusDot status={active.status} />
         <span className={stateLabel}>{connLabel(active)}</span>
@@ -37,6 +43,7 @@ export function SessionToolbar({ onEditHost }: { onEditHost: () => void }) {
           className="shrink-0"
         />
       )}
+      <div ref={onSlotRef} className="flex items-center gap-1.5 shrink-0 empty:hidden" />
       <div className="flex items-center gap-1 shrink-0">
         {/* An SSH host's workspace opens its X11 desktop in a tab of its own. */}
         {hostKind(active.host) === "ssh" && !active.x11 && !active.term && !active.files && !active.engine && !active.aws && (
@@ -51,7 +58,7 @@ export function SessionToolbar({ onEditHost }: { onEditHost: () => void }) {
             size="sm"
             icon={UnplugIcon}
             title={t("action.disconnect")}
-            className="ml-1 whitespace-nowrap"
+            className="ml-0.5 whitespace-nowrap"
             onClick={() => disconnect(active.sessionId)}
           >
             <span className={disconnectLabel}>{t("action.disconnect")}</span>

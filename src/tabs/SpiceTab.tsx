@@ -16,7 +16,7 @@ import { channelSocket, loadSpice, type SpiceMain } from "./spice";
  * while its screen has focus (spice-html5 focuses it under the pointer). A
  * closed screen reconnects by signing in again (the provider redials).
  */
-export function SpiceTab({ conn, onStatus }: { conn: Connection; onStatus: (s: ConnStatus) => void }) {
+export function SpiceTab({ conn, visible = true, onStatus }: { conn: Connection; visible?: boolean; onStatus: (s: ConnStatus) => void }) {
   const spiceId = conn.sessionId;
   const { reconnect } = useSessions();
   const areaRef = useRef<HTMLDivElement>(null);
@@ -106,6 +106,9 @@ export function SpiceTab({ conn, onStatus }: { conn: Connection; onStatus: (s: C
   const isLive = phase === "live";
   return (
     <RemoteScreen
+      sessionId={spiceId}
+      visible={visible}
+      label={conn.host.alias}
       phase={phase}
       problem={problem}
       onReconnect={() => reconnect(spiceId)}

@@ -1,16 +1,24 @@
-import type { ReactNode, Ref } from "react";
+import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import { t } from "../i18n";
+import { useToolbarSlot } from "../shell/toolbarSlot";
+import { useSessions } from "../state/sessions";
 import { Button } from "../ui/Button";
-import { RefreshIcon } from "../ui/icons";
+import { MaximizeIcon, RefreshIcon, RestoreSizeIcon } from "../ui/icons";
 import { Spinner } from "../ui/kit";
 import { StatusDot } from "../ui/StatusDot";
+import { isFullscreenShortcut, useFullscreen } from "../ui/useFullscreen";
+import { RemoteFullscreenBar } from "./RemoteFullscreenBar";
 
 export type ScreenPhase = "opening" | "live" | "closed";
 
-/** The frame VncTab and SpiceTab share: the toolbar with the keyboard hint,
- *  the area holding the screen, and its opening and closed overlays. Each
- *  tab wires its own protocol to the screen. */
+/** The frame VncTab and SpiceTab share: toolbar controls docked into the
+ *  single SessionToolbar (with inline fallback for unfocused split panes),
+ *  working cross-platform fullscreen, the screen area, and opening/closed
+ *  overlays. Each tab wires its own protocol to the screen. */
 export function RemoteScreen({
+  sessionId,
+  visible = true,
+  label,
   phase,
   problem,
   onReconnect,
@@ -22,6 +30,9 @@ export function RemoteScreen({
   areaClassName = "flex-1 min-h-0 relative bg-ground",
   children,
 }: {
+  sessionId?: string;
+  visible?: boolean;
+  label?: string;
   phase: ScreenPhase;
   problem: string;
   onReconnect: () => void;
@@ -33,16 +44,79 @@ export function RemoteScreen({
   areaClassName?: string;
   children?: ReactNode;
 }) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const { disconnect } = useSessions();
+  const { isFullscreen, exit, toggle } = useFullscreen(rootRef);
+  const { docked, renderInToolbar } = useToolbarSlot(visible && !isFullscreen ? sessionId : undefined);
+
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (isFullscreenShortcut(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggle();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [visible, toggle]);
+
+  const fullscreenBtn = (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon={isFullscreen ? RestoreSizeIcon : MaximizeIcon}
+      aria-pressed={isFullscreen}
+      title={t("rdp.fullscreenHint")}
+      onClick={toggle}
+    >
+      <span className="sr-only @min-[64rem]:not-sr-only">{isFullscreen ? t("vnc.exitFullscreen") : t("vnc.fullscreen")}</span>
+    </Button>
+  );
+
+  const controls = (
+    <>
+      {tools}
+      {phase === "live" && fullscreenBtn}
+      {showKeys && (
+        <span
+          aria-live="polite"
+          className="hidden @min-[76rem]:inline text-xs text-muted px-1 whitespace-nowrap"
+          title={focused ? t("vnc.keyboardOn") : t("vnc.keyboardOff")}
+        >
+          {focused ? t("vnc.keyboardOn") : t("vnc.keyboardOff")}
+        </span>
+      )}
+    </>
+  );
+
   return (
-    <div className="flex-1 min-h-0 flex flex-col">
-      <div role="toolbar" aria-label={t("vnc.controls")} className="px-3 py-1.5 flex flex-wrap items-center gap-2 bg-surface border-b border-line">
-        {tools}
-        {showKeys && (
-          <span aria-live="polite" className="ml-auto text-xs text-muted">
-            {focused ? t("vnc.keyboardOn") : t("vnc.keyboardOff")}
-          </span>
-        )}
-      </div>
+    <div
+      ref={rootRef}
+      className={isFullscreen ? "fixed inset-0 z-50 flex flex-col bg-black" : "flex-1 min-h-0 flex flex-col"}
+    >
+      {isFullscreen && (
+        <RemoteFullscreenBar
+          label={label || t("vnc.controls")}
+          tools={tools}
+          onExit={() => void exit()}
+          onDisconnect={
+            sessionId
+              ? () => {
+                  void exit();
+                  disconnect(sessionId);
+                }
+              : undefined
+          }
+        />
+      )}
+      {!isFullscreen && docked && renderInToolbar(controls)}
+      {!isFullscreen && !docked && phase === "live" && (
+        <div role="toolbar" aria-label={t("vnc.controls")} className="@container px-3 py-1 flex flex-wrap items-center gap-1.5 bg-surface border-b border-line">
+          {controls}
+        </div>
+      )}
 
       <div ref={areaRef} className={areaClassName}>
         {screen}
