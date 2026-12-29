@@ -4,9 +4,10 @@ import type { AwsSecret } from "../../api";
 import { t } from "../../i18n";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
-import { Field, Input, controlCls } from "../../ui/Field";
+import { Field, Input } from "../../ui/Field";
 import { Spinner } from "../../ui/kit";
 import { usePrompt } from "../../ui/prompt";
+import { Textarea } from "../../ui/Textarea";
 import { useToast } from "../../ui/toast";
 
 const th = "text-left font-medium px-3 py-2 opacity-70";
@@ -188,9 +189,9 @@ export function SecretsView({ secrets, profile, region, account, visible, onChan
               </>
             )}
             <Field label={t("aws.secretValue")} hint={t("aws.secretValueHint")}>
-              <textarea
+              <Textarea
                 aria-label={t("aws.secretValue")}
-                className={`w-full min-h-32 p-2 font-mono ${controlCls}`}
+                className="w-full min-h-32 px-2 font-mono"
                 autoComplete="off"
                 spellCheck={false}
                 autoFocus={!editing.create}

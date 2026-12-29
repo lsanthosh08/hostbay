@@ -10,6 +10,7 @@ import { IconButton } from "../ui/IconButton";
 import { AddIcon, DeleteIcon } from "../ui/icons";
 import { Panel, Spinner, Badge } from "../ui/kit";
 import { usePrompt } from "../ui/prompt";
+import { Textarea } from "../ui/Textarea";
 import { useToast, useAsyncToast } from "../ui/toast";
 
 export function ServicesTab({ conn }: { conn: Connection }) {
@@ -216,10 +217,10 @@ function ScriptEditor({
             className="w-40"
             placeholder={t("services.label")}
           />
-          <textarea
+          <Textarea
             value={s.script}
             onChange={(e) => update(i, { script: e.target.value })}
-            className={`flex-1 px-3 py-1.5 font-mono ${controlCls}`}
+            className="flex-1 px-3 py-1.5 font-mono"
             rows={1}
             placeholder={t("services.command")}
           />

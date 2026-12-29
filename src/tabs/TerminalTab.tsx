@@ -486,11 +486,12 @@ function TermPane({ conn }: { conn: Connection }) {
         }
       }}
     >
-      <div className="flex items-center gap-2 px-2 py-1">
-        <Button variant="ghost" onClick={() => termRef.current?.clear()}>
+      <div className="flex items-center gap-1.5 px-2 py-1 border-b border-line/60">
+        <Button size="sm" variant="ghost" onClick={() => termRef.current?.clear()}>
           Clear
         </Button>
         <Button
+          size="sm"
           variant={findOpen ? "primary" : "ghost"}
           icon={SearchIcon}
           aria-pressed={findOpen}
@@ -506,12 +507,13 @@ function TermPane({ conn }: { conn: Connection }) {
           Find
         </Button>
         {closed && !(shared && conn.status === "error") && (
-          <Button variant="primary" icon={RefreshIcon} onClick={() => setGen((g) => g + 1)}>
+          <Button size="sm" variant="primary" icon={RefreshIcon} onClick={() => setGen((g) => g + 1)}>
             Reconnect
           </Button>
         )}
         {closed && kind === "mosh" && (
           <Button
+            size="sm"
             variant="ghost"
             onClick={() => {
               setUseSsh(true);
@@ -525,6 +527,7 @@ function TermPane({ conn }: { conn: Connection }) {
         <div className="flex-1" />
         {tools && !closed && (
           <Button
+            size="sm"
             variant={tools.logging ? "primary" : "ghost"}
             icon={LogsIcon}
             aria-pressed={tools.logging}

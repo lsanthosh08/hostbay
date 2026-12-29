@@ -4,8 +4,8 @@ import type { ClusterInfo, K8sApplied } from "../../api";
 import { t } from "../../i18n";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
-import { controlCls } from "../../ui/Field";
 import { Spinner } from "../../ui/kit";
+import { Textarea } from "../../ui/Textarea";
 
 // Go refuses more; the dialog says so before sending.
 const MAX_BYTES = 1 << 20;
@@ -74,9 +74,9 @@ export function ApplyDialog({ info, namespace, onClose, onApplied }: { info: Clu
       }
     >
       <p className="text-xs text-muted mb-2">{t("kubernetes.applyHint", { namespace: namespace || "default" })}</p>
-      <textarea
+      <Textarea
         aria-label={t("kubernetes.apply")}
-        className={`w-full h-72 px-3 py-2 font-mono text-xs ${controlCls}`}
+        className="w-full h-72 px-3 font-mono text-xs"
         spellCheck={false}
         value={text}
         onChange={(e) => setText(e.target.value)}
